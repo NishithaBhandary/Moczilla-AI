@@ -1,0 +1,1158 @@
+================================================================================
+FACIAL EXPRESSION ANALYSIS SYSTEM
+================================================================================
+Library: @vladmandic/face-api v1.x
+Models: SSD MobileNetV1, Tiny Face Detector, Facial Landmarks, Expression Recognition
+Detection Interval: 1 second (1000ms)
+Analysis Features: 7 Emotions, Head Pose, Blink Detection, Engagement Score
+
+================================================================================
+1. FACE DETECTION OVERVIEW
+================================================================================
+
+1.1 PURPOSE
+-----------
+The facial expression analysis system provides real-time feedback on candidate's
+non-verbal communication during mock interviews. It analyzes:
+- Facial expressions (7 emotion categories)
+- Eye contact and engagement
+- Head position and pose
+- Blink rate (nervousness indicator)
+- Overall confidence score
+
+1.2 TECHNOLOGY STACK
+--------------------
+Library: @vladmandic/face-api
+Version: 1.x
+Repository: https://github.com/vladmandic/face-api
+License: MIT
+
+Why This Library:
+- Modern, actively maintained fork of face-api.js
+- Better TypeScript support
+- Improved performance
+- TensorFlow.js backend
+- Browser-native implementation
+- No server-side processing needed
+
+================================================================================
+2. NEURAL NETWORK MODELS
+================================================================================
+
+2.1 MODEL FILES
+---------------
+Location: /public/models/
+Total Size: ~15MB
+Loading: Async on component mount
+
+Required Models:
+1. ssd_mobilenetv1_model-weights_manifest.json
+2. ssd_mobilenetv1_model-shard1
+3. tiny_face_detector_model-weights_manifest.json
+4. tiny_face_detector_model-shard1
+5. face_landmark_68_model-weights_manifest.json
+6. face_landmark_68_model-shard1
+7. face_expression_model-weights_manifest.json
+8. face_expression_model-shard1
+9. face_recognition_model-weights_manifest.json
+10. face_recognition_model-shard1
+
+2.2 SSD MOBILENET V1 (Primary Detector)
+----------------------------------------
+Purpose: High-accuracy face detection
+Input Size: 300x300 pixels
+Confidence Threshold: 0.5
+Speed: ~60ms per frame
+Accuracy: High (95%+)
+
+Features:
+- Single Shot MultiBox Detector architecture
+- MobileNet backbone for efficiency
+- Bounding box prediction
+- Confidence scores
+- Multiple face detection
+
+Usage:
+```typescript
+const detection = await faceapi
+  .detectSingleFace(
+    videoElement, 
+    new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5 })
+  )
+  .withFaceLandmarks()
+  .withFaceExpressions();
+```
+
+2.3 TINY FACE DETECTOR (Fallback)
+----------------------------------
+Purpose: Fast face detection for lower-end devices
+Input Size: 160x160 pixels
+Speed: ~20ms per frame
+Accuracy: Moderate (85%+)
+
+When to Use:
+- Performance issues with SSD MobileNet
+- Lower-end devices
+- Battery conservation
+- Acceptable accuracy tradeoff
+
+Usage:
+```typescript
+const detection = await faceapi
+  .detectSingleFace(
+    videoElement,
+    new faceapi.TinyFaceDetectorOptions()
+  )
+  .withFaceLandmarks()
+  .withFaceExpressions();
+```
+
+2.4 FACE LANDMARK 68 MODEL
+---------------------------
+Purpose: Detect 68 facial landmark points
+Points Detected:
+- Jawline: 17 points (0-16)
+- Right eyebrow: 5 points (17-21)
+- Left eyebrow: 5 points (22-26)
+- Nose bridge: 4 points (27-30)
+- Nose bottom: 5 points (31-35)
+- Right eye: 6 points (36-41)
+- Left eye: 6 points (42-47)
+- Outer mouth: 12 points (48-59)
+- Inner mouth: 8 points (60-67)
+
+Applications:
+- Head pose estimation
+- Eye contact detection
+- Blink detection
+- Expression enhancement
+- Face alignment
+
+2.5 FACE EXPRESSION MODEL
+--------------------------
+Purpose: Recognize facial expressions
+Categories: 7 emotions
+Output: Probability distribution (sum = 1.0)
+
+Emotion Categories:
+1. neutral: Neutral/relaxed expression
+2. happy: Smiling, positive emotion
+3. sad: Frowning, negative emotion
+4. angry: Tensed, aggressive expression
+5. fearful: Scared, worried expression
+6. disgusted: Displeased, disgusted expression
+7. surprised: Wide eyes, open mouth
+
+Example Output:
+```javascript
+{
+  neutral: 0.75,
+  happy: 0.15,
+  sad: 0.03,
+  angry: 0.02,
+  fearful: 0.02,
+  disgusted: 0.01,
+  surprised: 0.02
+}
+```
+
+2.6 FACE RECOGNITION MODEL
+---------------------------
+Purpose: Generate face embeddings (not currently used)
+Output: 128-dimensional vector
+Potential Uses:
+- Verify same person throughout interview
+- Detect impersonation
+- Multi-session recognition
+
+================================================================================
+3. MODEL DOWNLOAD SCRIPT
+================================================================================
+
+3.1 SCRIPT LOCATION
+-------------------
+File: scripts/download-models.js
+Purpose: Download face-api models from GitHub
+Execution: Manual (before first run)
+
+3.2 SCRIPT CONTENT
+------------------
+```javascript
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+
+const BASE_URL = 'https://raw.githubusercontent.com/vladmandic/face-api/master/model/';
+const MODEL_DIR = path.join(__dirname, '../public/models');
+
+const models = [
+  'ssd_mobilenetv1_model-weights_manifest.json',
+  'ssd_mobilenetv1_model-shard1',
+  'tiny_face_detector_model-weights_manifest.json',
+  'tiny_face_detector_model-shard1',
+  'face_landmark_68_model-weights_manifest.json',
+  'face_landmark_68_model-shard1',
+  'face_expression_model-weights_manifest.json',
+  'face_expression_model-shard1',
+  'face_recognition_model-weights_manifest.json',
+  'face_recognition_model-shard1'
+];
+
+// Create models directory
+if (!fs.existsSync(MODEL_DIR)) {
+  fs.mkdirSync(MODEL_DIR, { recursive: true });
+}
+
+// Download each model file
+models.forEach(model => {
+  const url = BASE_URL + model;
+  const filePath = path.join(MODEL_DIR, model);
+  
+  https.get(url, (response) => {
+    const fileStream = fs.createWriteStream(filePath);
+    response.pipe(fileStream);
+    fileStream.on('finish', () => {
+      fileStream.close();
+      console.log(`Downloaded: ${model}`);
+    });
+  }).on('error', (err) => {
+    console.error(`Error downloading ${model}:`, err);
+  });
+});
+```
+
+3.3 RUNNING THE SCRIPT
+-----------------------
+Command:
+```bash
+cd ai_mock_interviews
+node scripts/download-models.js
+```
+
+Or via PowerShell:
+```powershell
+Push-Location ai_mock_interviews
+node scripts/download-models.js
+Pop-Location
+```
+
+Output:
+```
+Downloaded: ssd_mobilenetv1_model-weights_manifest.json
+Downloaded: ssd_mobilenetv1_model-shard1
+Downloaded: tiny_face_detector_model-weights_manifest.json
+...
+Downloaded: face_recognition_model-shard1
+```
+
+Verification:
+- Check /public/models/ directory
+- Should contain 10 files
+- Total size: ~15MB
+
+3.4 TROUBLESHOOTING DOWNLOAD
+-----------------------------
+Common Issues:
+
+1. "Cannot find module 'https'"
+   - Solution: Ensure Node.js is installed
+   - Check: node --version
+
+2. "ENOTFOUND raw.githubusercontent.com"
+   - Solution: Check internet connection
+   - Try: Disable VPN or proxy
+
+3. "EACCES: permission denied"
+   - Solution: Run with appropriate permissions
+   - Windows: Run PowerShell as Administrator
+
+4. Files incomplete or corrupted
+   - Solution: Delete /public/models/ and re-run
+   - Verify file sizes match expected
+
+================================================================================
+4. FACE ANALYSIS COMPONENT
+================================================================================
+
+4.1 COMPONENT OVERVIEW
+----------------------
+File: components/FaceAnalysis.tsx
+Size: 408 lines
+Purpose: Real-time facial expression analysis during interviews
+Type: Client Component ("use client")
+
+4.2 COMPONENT PROPS
+-------------------
+```typescript
+interface FaceAnalysisProps {
+  isActive: boolean;                          // Interview in progress
+  onDataCollected?: (data: ExpressionData[]) => void; // Callback with results
+}
+```
+
+4.3 STATE MANAGEMENT
+--------------------
+Component State:
+- isModelLoaded: boolean (models loaded successfully)
+- isVideoReady: boolean (camera stream ready)
+- error: string | null (error messages)
+- currentExpression: string (dominant emotion)
+- expressionConfidence: number (0-100%)
+- engagementScore: number (0-100%)
+- isLookingAtCamera: boolean (eye contact)
+
+Refs:
+- videoRef: HTMLVideoElement (camera feed)
+- canvasRef: HTMLCanvasElement (overlay graphics)
+- expressionDataRef: ExpressionData[] (collected samples)
+- detectionIntervalRef: number (interval ID)
+- streamRef: MediaStream (camera stream)
+- lastBlinkTimeRef: number (blink tracking)
+- blinkCountRef: number (total blinks)
+
+4.4 EXPRESSION DATA STRUCTURE
+------------------------------
+```typescript
+interface ExpressionData {
+  timestamp: number;                    // Unix timestamp
+  expressions: {
+    neutral: number;                    // 0-1 probability
+    happy: number;
+    sad: number;
+    angry: number;
+    fearful: number;
+    disgusted: number;
+    surprised: number;
+  };
+  faceDetected: boolean;                // Face in frame
+  lookingAtCamera: boolean;             // Eye contact
+  headPose?: {
+    pitch: number;                      // Up/down angle (degrees)
+    yaw: number;                        // Left/right angle (degrees)
+    roll: number;                       // Tilt angle (degrees)
+  };
+  blinkDetected?: boolean;              // Blink in this frame
+  engagementScore?: number;             // 0-100%
+}
+```
+
+4.5 LIFECYCLE HOOKS
+-------------------
+
+Model Loading (useEffect #1):
+```typescript
+useEffect(() => {
+  const loadModels = async () => {
+    const MODEL_URL = "/models";
+    await Promise.all([
+      faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL),
+      faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+      faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL),
+    ]);
+    setIsModelLoaded(true);
+  };
+  loadModels();
+}, []);
+```
+
+Camera Access (useEffect #2):
+```typescript
+useEffect(() => {
+  if (!isActive || !isModelLoaded) return;
+  
+  const startVideo = async () => {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+        facingMode: "user"
+      }
+    });
+    
+    if (videoRef.current) {
+      videoRef.current.srcObject = stream;
+      streamRef.current = stream;
+      setIsVideoReady(true);
+    }
+  };
+  
+  startVideo();
+  
+  return () => {
+    // Cleanup: stop camera
+    streamRef.current?.getTracks().forEach(track => track.stop());
+  };
+}, [isActive, isModelLoaded]);
+```
+
+Detection Loop (useEffect #3):
+```typescript
+useEffect(() => {
+  if (!isActive || !isModelLoaded || !isVideoReady) return;
+  
+  detectionIntervalRef.current = window.setInterval(() => {
+    analyzeExpression();
+  }, 1000); // Every 1 second
+  
+  return () => {
+    if (detectionIntervalRef.current) {
+      window.clearInterval(detectionIntervalRef.current);
+    }
+  };
+}, [isActive, isModelLoaded, isVideoReady, analyzeExpression]);
+```
+
+Data Collection (useEffect #4):
+```typescript
+useEffect(() => {
+  if (!isActive && expressionDataRef.current.length > 0 && onDataCollected) {
+    onDataCollected([...expressionDataRef.current]);
+    expressionDataRef.current = [];
+  }
+}, [isActive, onDataCollected]);
+```
+
+================================================================================
+5. FACE DETECTION ALGORITHM
+================================================================================
+
+5.1 DETECTION PROCESS
+----------------------
+Main Function: analyzeExpression()
+Frequency: Every 1 second (1000ms)
+Execution Time: ~60-100ms
+
+Process Flow:
+1. Check video and canvas elements ready
+2. Run face detection with SSD MobileNet
+3. If face detected:
+   a. Resize detections to display size
+   b. Draw face bounding box on canvas
+   c. Draw 68 facial landmarks
+   d. Extract expression probabilities
+   e. Calculate head pose angles
+   f. Detect blinks via eye aspect ratio
+   g. Calculate engagement score
+   h. Store data sample
+4. If no face detected:
+   a. Clear canvas
+   b. Store empty data sample
+5. Update component state for UI
+
+5.2 HEAD POSE ESTIMATION
+-------------------------
+Algorithm: Geometric calculation from facial landmarks
+
+Yaw (Left-Right Rotation):
+```typescript
+const eyeDistance = Math.abs(leftEye[0].x - rightEye[0].x);
+const noseX = nose[3].x; // Tip of nose
+const faceCenterX = (leftEye[0].x + rightEye[0].x) / 2;
+const yaw = ((noseX - faceCenterX) / eyeDistance) * 100;
+```
+
+Interpretation:
+- yaw < -15: Looking left
+- -15 < yaw < 15: Looking at camera
+- yaw > 15: Looking right
+
+Pitch (Up-Down Tilt):
+```typescript
+const faceCenterY = (leftEye[0].y + rightEye[0].y) / 2;
+const noseY = nose[3].y;
+const pitch = ((noseY - faceCenterY) / eyeDistance) * 100;
+```
+
+Interpretation:
+- pitch < -20: Looking up
+- -20 < pitch < 20: Level gaze
+- pitch > 20: Looking down
+
+Roll (Head Tilt):
+```typescript
+const eyeSlope = (rightEye[0].y - leftEye[0].y) / (rightEye[0].x - leftEye[0].x);
+const roll = Math.atan(eyeSlope) * (180 / Math.PI);
+```
+
+Interpretation:
+- roll near 0: Head upright
+- roll positive: Head tilted right
+- roll negative: Head tilted left
+
+5.3 EYE CONTACT DETECTION
+--------------------------
+Calculation:
+```typescript
+const lookingAtCamera = Math.abs(yaw) < 15 && Math.abs(pitch) < 20;
+```
+
+Thresholds:
+- Yaw tolerance: ±15 degrees
+- Pitch tolerance: ±20 degrees
+
+Accuracy:
+- Reliable in well-lit conditions
+- May have false positives in low light
+- Affected by webcam angle and position
+
+5.4 BLINK DETECTION
+--------------------
+Algorithm: Eye Aspect Ratio (EAR)
+
+Calculation:
+```typescript
+const leftEyeHeight = Math.abs(leftEye[1].y - leftEye[5].y);
+const rightEyeHeight = Math.abs(rightEye[1].y - rightEye[5].y);
+const avgEyeHeight = (leftEyeHeight + rightEyeHeight) / 2;
+const eyeAspectRatio = avgEyeHeight / eyeDistance;
+
+const blinkDetected = eyeAspectRatio < 0.15;
+```
+
+Blink Counting:
+```typescript
+if (blinkDetected && Date.now() - lastBlinkTimeRef.current > 300) {
+  blinkCountRef.current += 1;
+  lastBlinkTimeRef.current = Date.now();
+}
+```
+
+Debouncing:
+- Minimum 300ms between blinks
+- Prevents counting rapid eye movements
+- Filters out detection noise
+
+Blink Rate:
+```typescript
+const durationMinutes = (endTime - startTime) / 60000;
+const blinkRate = blinkCount / durationMinutes;
+```
+
+Normal Range: 10-20 blinks/minute
+High (Nervous): > 20 blinks/minute
+Low (Focused): < 10 blinks/minute
+
+5.5 ENGAGEMENT SCORE CALCULATION
+---------------------------------
+Formula:
+```typescript
+const positiveEngagement = 
+  (lookingAtCamera ? 30 : 0) +           // Eye contact: 30%
+  (expressions.neutral * 20) +            // Neutral: 20%
+  (expressions.happy * 30) +              // Positive: 30%
+  (Math.abs(yaw) < 20 ? 10 : 0) +        // Head forward: 10%
+  (Math.abs(pitch) < 25 ? 10 : 0);       // Level gaze: 10%
+
+const negativeEngagement =
+  (expressions.sad * 15) +                // Sadness: -15%
+  (expressions.angry * 20) +              // Anger: -20%
+  (expressions.fearful * 15) +            // Fear: -15%
+  (!lookingAtCamera ? 20 : 0);           // No eye contact: -20%
+
+const engagementScore = Math.max(0, Math.min(100, 
+  positiveEngagement - negativeEngagement
+));
+```
+
+Score Ranges:
+- 80-100: Highly engaged
+- 60-79: Good engagement
+- 40-59: Moderate engagement
+- 20-39: Low engagement
+- 0-19: Disengaged
+
+================================================================================
+6. VISUAL OVERLAY SYSTEM
+================================================================================
+
+6.1 CANVAS RENDERING
+---------------------
+Canvas Element:
+- Positioned absolutely over video
+- Same dimensions as video
+- Transparent background
+- Pointer-events: none
+
+Drawing Functions:
+1. Clear canvas
+2. Draw face bounding box
+3. Draw facial landmarks
+4. Render real-time stats
+
+6.2 FACE BOUNDING BOX
+----------------------
+Style:
+```typescript
+ctx.strokeStyle = "#4ade80"; // Green
+ctx.lineWidth = 3;
+ctx.strokeRect(box.x, box.y, box.width, box.height);
+```
+
+Color Coding (Future Enhancement):
+- Green: Good detection
+- Yellow: Moderate confidence
+- Red: Low confidence
+
+6.3 FACIAL LANDMARKS
+---------------------
+Style:
+```typescript
+ctx.fillStyle = "#60a5fa"; // Blue
+landmarks.forEach((point) => {
+  ctx.beginPath();
+  ctx.arc(point.x, point.y, 2, 0, 2 * Math.PI);
+  ctx.fill();
+});
+```
+
+Landmark Points:
+- 68 small blue dots
+- 2-pixel radius
+- Follows face movement
+- Updates at detection frequency
+
+6.4 STATS OVERLAY
+-----------------
+Components:
+1. Engagement Score Bar
+2. Current Expression Label
+3. Eye Contact Indicator
+
+Engagement Bar:
+```jsx
+<div className="w-20 h-2 bg-gray-700 rounded-full overflow-hidden">
+  <div
+    className={`h-full transition-all duration-300 ${
+      engagementScore >= 70 ? 'bg-green-500' :
+      engagementScore >= 40 ? 'bg-yellow-500' : 'bg-red-500'
+    }`}
+    style={{ width: `${engagementScore}%` }}
+  />
+</div>
+```
+
+Color Coding:
+- Green: 70-100% (good engagement)
+- Yellow: 40-69% (moderate)
+- Red: 0-39% (low)
+
+Expression Label:
+```jsx
+<span className="text-xs font-semibold text-white capitalize">
+  {currentExpression}
+</span>
+<span className="text-xs text-gray-400">
+  ({expressionConfidence}%)
+</span>
+```
+
+Eye Contact Indicator:
+```jsx
+<span className={`w-2 h-2 rounded-full ${
+  isLookingAtCamera ? 'bg-green-500 animate-pulse' : 'bg-gray-500'
+}`} />
+<span className="text-xs font-semibold text-white">
+  {isLookingAtCamera ? 'Good' : 'Look at camera'}
+</span>
+```
+
+================================================================================
+7. DATA COLLECTION & ANALYSIS
+================================================================================
+
+7.1 SAMPLE COLLECTION
+----------------------
+Collection Rate: 1 sample per second
+Storage: In-memory array (expressionDataRef)
+Typical Interview: 300-600 samples (5-10 minutes)
+
+Sample Size Calculation:
+```
+5 minute interview = 300 seconds = 300 samples
+10 minute interview = 600 seconds = 600 samples
+Average sample size: ~500 bytes
+Total memory: 300KB - 600KB
+```
+
+7.2 DATA TRANSMISSION
+----------------------
+Timing: When interview ends (isActive becomes false)
+Method: Callback prop (onDataCollected)
+Format: Array of ExpressionData objects
+
+Transmission Code:
+```typescript
+useEffect(() => {
+  if (!isActive && expressionDataRef.current.length > 0 && onDataCollected) {
+    onDataCollected([...expressionDataRef.current]);
+    expressionDataRef.current = []; // Clear after sending
+  }
+}, [isActive, onDataCollected]);
+```
+
+7.3 SERVER-SIDE ANALYSIS
+-------------------------
+File: app/api/interview/analyze-expressions/route.ts
+Function: POST endpoint to analyze collected data
+
+Analysis Steps:
+1. Receive array of expression samples
+2. Calculate statistics:
+   - Face detection rate (% of samples with face)
+   - Average eye contact percentage
+   - Average engagement score
+   - Blink rate (per minute)
+   - Head stability (how steady)
+   - Emotional stability (expression variance)
+3. Identify dominant expressions (top 3)
+4. Calculate confidence score (0-10)
+5. Generate AI feedback using Gemini
+6. Return structured feedback object
+
+Statistics Functions:
+```typescript
+function analyzeExpressions(data: ExpressionData[]) {
+  const totalSamples = data.length;
+  
+  // Face detection rate
+  const faceDetectedCount = data.filter(d => d.faceDetected).length;
+  const faceDetectionRate = (faceDetectedCount / totalSamples) * 100;
+  
+  // Eye contact
+  const validSamples = data.filter(d => d.faceDetected);
+  const eyeContactCount = validSamples.filter(d => d.lookingAtCamera).length;
+  const eyeContactPercentage = (eyeContactCount / validSamples.length) * 100;
+  
+  // Average engagement
+  const engagementScores = validSamples
+    .filter(d => d.engagementScore !== undefined)
+    .map(d => d.engagementScore!);
+  const avgEngagementScore = 
+    engagementScores.reduce((sum, score) => sum + score, 0) / engagementScores.length;
+  
+  // Blink rate
+  const blinkCount = data.filter(d => d.blinkDetected).length;
+  const durationMinutes = (data[data.length - 1].timestamp - data[0].timestamp) / 60000;
+  const blinkRate = blinkCount / durationMinutes;
+  
+  // Head stability
+  const headPoseData = validSamples.filter(d => d.headPose);
+  const avgYaw = headPoseData.reduce((sum, d) => sum + Math.abs(d.headPose!.yaw), 0) / headPoseData.length;
+  const avgPitch = headPoseData.reduce((sum, d) => sum + Math.abs(d.headPose!.pitch), 0) / headPoseData.length;
+  const headStability = Math.max(0, 100 - (avgYaw + avgPitch) / 2);
+  
+  // Expression aggregation
+  const expressionTotals = { neutral: 0, happy: 0, sad: 0, angry: 0, fearful: 0, disgusted: 0, surprised: 0 };
+  validSamples.forEach(sample => {
+    Object.keys(sample.expressions).forEach(key => {
+      expressionTotals[key] += sample.expressions[key];
+    });
+  });
+  
+  // Dominant expressions
+  const avgExpressions = Object.keys(expressionTotals).map(key => ({
+    expression: key,
+    average: expressionTotals[key] / validSamples.length,
+    percentage: (expressionTotals[key] / validSamples.length) * 100
+  }));
+  const dominantExpressions = avgExpressions
+    .sort((a, b) => b.average - a.average)
+    .slice(0, 3);
+  
+  // Emotional stability
+  const expressionVariances = Object.keys(expressionTotals).map(key => {
+    const values = validSamples.map(s => s.expressions[key]);
+    const mean = values.reduce((sum, val) => sum + val, 0) / values.length;
+    const variance = values.reduce((sum, val) => sum + Math.pow(val - mean, 2), 0) / values.length;
+    return variance;
+  });
+  const avgVariance = expressionVariances.reduce((sum, v) => sum + v, 0) / expressionVariances.length;
+  const emotionalStability = Math.max(0, Math.min(10, 10 - (avgVariance * 50)));
+  
+  // Confidence score
+  const positiveExpressions = (expressionTotals.happy + expressionTotals.neutral) / validSamples.length;
+  const confidenceScore = Math.round(
+    Math.min(10, 
+      (faceDetectionRate / 10) * 0.2 +
+      (eyeContactPercentage / 10) * 0.3 +
+      (positiveExpressions * 10) * 0.3 +
+      emotionalStability * 0.2
+    )
+  );
+  
+  return {
+    totalSamples,
+    faceDetectionRate,
+    eyeContactPercentage,
+    emotionalStability,
+    dominantExpressions,
+    confidenceScore,
+    avgEngagementScore,
+    blinkRate,
+    headStability
+  };
+}
+```
+
+7.4 AI FEEDBACK GENERATION
+---------------------------
+Prompt Template:
+```typescript
+`You are analyzing facial expressions and body language from an interview recording.
+
+Here are the statistics:
+- Total samples analyzed: ${totalSamples}
+- Face detected: ${faceDetectionRate.toFixed(1)}% of the time
+- Eye contact: ${eyeContactPercentage.toFixed(1)}% of the time
+- Average engagement: ${avgEngagementScore.toFixed(1)}/100
+- Confidence score: ${confidenceScore}/10
+- Emotional stability: ${emotionalStability.toFixed(1)}/10
+- Head stability: ${headStability.toFixed(1)}%
+- Blink rate: ${blinkRate.toFixed(1)} per minute ${
+  blinkRate > 20 ? '(high - possible nervousness)' : 
+  blinkRate < 10 ? '(low - good composure)' : '(normal)'
+}
+
+Dominant expressions observed:
+${dominantExpressions.map((exp, idx) => 
+  `${idx + 1}. ${exp.expression}: ${exp.percentage.toFixed(1)}%`
+).join('\n')}
+
+Please provide:
+1. A brief assessment of the candidate's confidence and composure (2-3 sentences)
+2. Feedback on their non-verbal communication and body language (2-3 sentences)
+3. One specific suggestion for improvement (1-2 sentences)
+
+Keep the tone professional, constructive, and encouraging.`
+```
+
+AI Model: Google Gemini 2.0 Flash Exp
+Temperature: Default (0.7)
+Max Tokens: ~500
+
+Response Structure:
+```typescript
+{
+  success: true,
+  feedback: {
+    confidenceScore: number,
+    eyeContactPercentage: number,
+    emotionalStability: number,
+    dominantExpressions: string[],
+    feedback: string  // AI-generated text
+  }
+}
+```
+
+================================================================================
+8. INTEGRATION WITH INTERVIEW SYSTEM
+================================================================================
+
+8.1 COMPONENT INTEGRATION
+--------------------------
+File: components/Agent.tsx
+Location: Inside user profile card during active interview
+
+Integration Code:
+```tsx
+{callStatus === CallStatus.ACTIVE ? (
+  <div className="w-full h-full flex flex-col gap-2 items-center justify-center">
+    <div className="w-full h-[300px]">
+      <FaceAnalysis
+        isActive={callStatus === CallStatus.ACTIVE}
+        onDataCollected={(data) => setExpressionData(data)}
+      />
+    </div>
+    <h3 className="text-center">{userName}</h3>
+  </div>
+) : (
+  <div>
+    <Image src={avatar} ... />
+    <h3>{userName}</h3>
+  </div>
+)}
+```
+
+State Management:
+```typescript
+const [expressionData, setExpressionData] = useState<ExpressionData[]>([]);
+```
+
+8.2 FEEDBACK GENERATION FLOW
+-----------------------------
+Trigger: When interview ends (callStatus changes to ENDED)
+
+Process:
+1. Interview ends
+2. FaceAnalysis sends collected data via onDataCollected
+3. Agent component stores in expressionData state
+4. handleGenerateFeedback() is called
+5. Send expressionData to /api/interview/analyze-expressions
+6. Receive expression feedback
+7. Include in createFeedback() call
+8. Store combined feedback in Firestore
+9. Redirect to feedback page
+
+Code:
+```typescript
+const handleGenerateFeedback = useCallback(async () => {
+  // Analyze expressions if data available
+  let expressionFeedback = null;
+  if (expressionData && expressionData.length > 0) {
+    const resp = await fetch('/api/interview/analyze-expressions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ 
+        expressionData,
+        language: selectedLanguage 
+      })
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      expressionFeedback = data.feedback;
+    }
+  }
+  
+  // Generate overall feedback including expressions
+  const { success, feedbackId } = await createFeedback({
+    interviewId: interviewId!,
+    userId: userId!,
+    transcript: messages,
+    feedbackId,
+    expressionFeedback
+  });
+  
+  if (success && feedbackId) {
+    router.push(`/interview/${interviewId}/feedback`);
+  }
+}, [expressionData, messages, ...]);
+```
+
+8.3 FEEDBACK DISPLAY
+---------------------
+File: app/(root)/interview/[id]/feedback/page.tsx
+
+Display Section:
+```tsx
+{feedback?.expressionFeedback && (
+  <div className="flex flex-col gap-4 mt-6 p-6 bg-dark-200 rounded-lg">
+    <h2>Expression & Confidence Analysis</h2>
+    
+    {/* Score Cards */}
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div>
+        <p>Confidence Score</p>
+        <p className="text-3xl font-bold">
+          {feedback.expressionFeedback.confidenceScore}/10
+        </p>
+      </div>
+      <div>
+        <p>Eye Contact</p>
+        <p className="text-3xl font-bold">
+          {Math.round(feedback.expressionFeedback.eyeContactPercentage)}%
+        </p>
+      </div>
+      <div>
+        <p>Emotional Stability</p>
+        <p className="text-3xl font-bold">
+          {feedback.expressionFeedback.emotionalStability.toFixed(1)}/10
+        </p>
+      </div>
+    </div>
+    
+    {/* Dominant Expressions */}
+    <div>
+      <h3>Dominant Expressions</h3>
+      <div className="flex flex-wrap gap-2">
+        {feedback.expressionFeedback.dominantExpressions.map((expr, idx) => (
+          <span key={idx} className="px-3 py-1 bg-primary-200 rounded-full capitalize">
+            {expr}
+          </span>
+        ))}
+      </div>
+    </div>
+    
+    {/* AI Feedback */}
+    <div>
+      <h3>Non-Verbal Communication Feedback</h3>
+      <p className="whitespace-pre-line">
+        {feedback.expressionFeedback.feedback}
+      </p>
+    </div>
+  </div>
+)}
+```
+
+================================================================================
+9. PERFORMANCE OPTIMIZATION
+================================================================================
+
+9.1 DETECTION FREQUENCY
+------------------------
+Current: 1 detection per second (1000ms)
+Typical Frame Time: 60-100ms
+CPU Usage: ~5-10% (one core)
+Battery Impact: Low-moderate
+
+Optimization Options:
+- Reduce to 2000ms (0.5 Hz) for battery saving
+- Increase to 500ms (2 Hz) for more data
+- Adaptive frequency based on device capabilities
+
+9.2 MODEL OPTIMIZATION
+-----------------------
+Current Approach: Use SSD MobileNet V1
+Alternative: Switch to Tiny Face Detector
+
+Performance Comparison:
+SSD MobileNet V1:
+- Speed: ~60ms per detection
+- Accuracy: 95%+
+- Memory: ~10MB
+- Best for: Desktop, good hardware
+
+Tiny Face Detector:
+- Speed: ~20ms per detection
+- Accuracy: 85%+
+- Memory: ~2MB
+- Best for: Mobile, low-end hardware
+
+Adaptive Loading:
+```typescript
+const isMobile = /mobile|android|iphone/i.test(navigator.userAgent);
+const detector = isMobile 
+  ? new faceapi.TinyFaceDetectorOptions()
+  : new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5 });
+```
+
+9.3 MEMORY MANAGEMENT
+----------------------
+Data Accumulation:
+- 1 sample per second
+- ~500 bytes per sample
+- 10 minute interview = 600 samples = ~300KB
+
+Memory Concerns:
+- Long interviews (60+ minutes)
+- Multiple interviews without page reload
+- Browser memory limits
+
+Mitigation Strategies:
+1. Clear data after transmission
+2. Implement data pruning (keep every nth sample)
+3. Compress historical data
+4. Set maximum sample count
+
+Example Pruning:
+```typescript
+// Keep every 2nd sample for interviews > 10 minutes
+if (expressionDataRef.current.length > 600) {
+  expressionDataRef.current = expressionDataRef.current
+    .filter((_, index) => index % 2 === 0);
+}
+```
+
+9.4 ERROR HANDLING
+------------------
+Camera Access Errors:
+```typescript
+catch (err) {
+  if (err.name === 'NotAllowedError') {
+    setError("Camera permission denied. Please allow camera access.");
+  } else if (err.name === 'NotFoundError') {
+    setError("No camera found. Please connect a camera.");
+  } else if (err.name === 'NotReadableError') {
+    setError("Camera is in use by another application.");
+  } else {
+    setError("Failed to access camera. Please try again.");
+  }
+}
+```
+
+Model Loading Errors:
+```typescript
+catch (err) {
+  console.error("Error loading face-api models:", err);
+  setError("Failed to load face detection models. Please refresh the page.");
+}
+```
+
+Detection Errors:
+```typescript
+catch (err) {
+  console.error("Error analyzing face:", err);
+  if (err instanceof Error) {
+    setError(`Analysis error: ${err.message}`);
+  }
+  // Continue detection loop (don't crash)
+}
+```
+
+================================================================================
+10. PRIVACY & SECURITY
+================================================================================
+
+10.1 DATA PRIVACY
+-----------------
+Camera Access:
+- Requested only during active interview
+- Explicit user permission required
+- Video never recorded or stored
+- Processed entirely client-side
+- No video transmission to server
+
+Data Collection:
+- Only statistical summaries transmitted
+- No raw video or images sent
+- Anonymous expression probabilities
+- No personally identifiable information
+
+10.2 USER CONSENT
+-----------------
+Implicit Consent:
+- Starting interview implies consent
+- Camera permission dialog from browser
+- Clear indication when camera is active
+
+Transparency:
+- Visual indicator (green dot on camera icon)
+- "Analyzing your expressions" status message
+- Real-time display of what's being tracked
+
+Opt-out:
+- Users can decline camera permission
+- Interview continues without facial analysis
+- Feedback generated without expression data
+
+10.3 DATA RETENTION
+-------------------
+Client-Side:
+- In-memory storage only
+- Cleared when interview ends
+- No persistent storage
+
+Server-Side:
+- Statistical summary only
+- Stored with feedback (optional field)
+- User can delete feedback
+- No video or images retained
+
+10.4 SECURITY CONSIDERATIONS
+-----------------------------
+Browser Permissions:
+- Camera access per-origin
+- HTTPS required for getUserMedia
+- Revocable at any time
+
+Data Transmission:
+- HTTPS encryption
+- Lightweight payloads
+- No sensitive media transmitted
+
+Future Enhancements:
+- Explicit consent checkbox
+- Privacy policy link
+- Data retention settings
+- Export/delete options
+- Differential privacy techniques

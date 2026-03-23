@@ -1,0 +1,660 @@
+================================================================================
+TECHNOLOGY STACK & DEPENDENCIES
+================================================================================
+Project: Mockzilla
+Package Manager: npm
+Node Version: 20+
+Package.json Version: 0.1.0
+
+================================================================================
+1. CORE FRAMEWORK & RUNTIME
+================================================================================
+
+1.1 NEXT.JS
+-----------
+Version: 15.5.0
+Purpose: React meta-framework for production
+Key Features:
+- App Router architecture (not Pages Router)
+- Server Components by default
+- API Routes for backend
+- File-based routing system
+- Automatic code splitting
+- Image optimization
+- Built-in TypeScript support
+- Turbopack bundler for development
+- Server Actions for mutations
+- Streaming SSR support
+
+Configuration (next.config.ts):
+```typescript
+{
+  eslint: { ignoreDuringBuilds: true },
+  typescript: { ignoreBuildErrors: true }
+}
+```
+
+Scripts:
+- dev: "next dev --turbopack" (uses Turbopack for fast HMR)
+- build: "next build" (production build)
+- start: "next start" (production server)
+- lint: "next lint" (ESLint checking)
+
+1.2 REACT
+---------
+Version: 19.0.0
+Purpose: UI library for building interfaces
+Key Features:
+- Concurrent rendering
+- Automatic batching
+- Transitions API
+- Suspense improvements
+- Server Components support
+- Improved hooks (useTransition, useDeferredValue)
+
+React DOM Version: 19.0.0
+- Handles DOM rendering
+- Streaming HTML support
+- Selective hydration
+
+1.3 TYPESCRIPT
+--------------
+Version: 5.x
+Purpose: Type-safe JavaScript superset
+Configuration (tsconfig.json):
+```json
+{
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "preserve",
+    "incremental": true,
+    "paths": {
+      "@/*": ["./*"]
+    }
+  }
+}
+```
+
+Key Settings:
+- Strict mode enabled for type safety
+- Path aliases (@/*) for clean imports
+- JSX preserve for Next.js handling
+- ES2017 target for modern features
+
+Type Definitions:
+- @types/node: 20.x
+- @types/react: 19.x
+- @types/react-dom: 19.x
+
+================================================================================
+2. AI & MACHINE LEARNING
+================================================================================
+
+2.1 VERCEL AI SDK
+-----------------
+Package: ai
+Version: 4.3.19
+Purpose: Unified AI SDK for multiple providers
+Key Features:
+- generateText() for text generation
+- generateObject() for structured output
+- Streaming support
+- Tool calling
+- Multi-provider support
+
+Usage in Project:
+- AI interview responses
+- Feedback generation
+- Question generation
+- Expression analysis feedback
+
+2.2 GOOGLE AI SDK
+-----------------
+Package: @ai-sdk/google
+Version: 1.2.22
+Purpose: Google Gemini AI integration
+Models Used:
+- gemini-2.0-flash-001 (stable)
+- gemini-2.0-flash-exp (experimental)
+
+Key Features:
+- Fast response times
+- Context understanding
+- Multi-language support
+- JSON mode for structured output
+- Large context window (32k tokens)
+
+API Configuration:
+- API Key: Stored in environment variables
+- Request timeout: 12 seconds
+- Retry logic: Once on failure
+- Fallback: Local deterministic responses
+
+2.3 FACE DETECTION LIBRARY
+---------------------------
+Package: @vladmandic/face-api
+Version: 1.x
+Purpose: Face detection and expression analysis
+Repository: https://github.com/vladmandic/face-api
+
+Models Used:
+1. ssd_mobilenetv1 (Primary - High Accuracy)
+   - 300x300 input size
+   - Confidence threshold: 0.5
+   - Good balance of speed/accuracy
+   
+2. tiny_face_detector (Fallback - Fast)
+   - Lightweight model
+   - Lower accuracy but faster
+   
+3. face_landmark_68_model
+   - 68 facial landmark points
+   - Used for head pose estimation
+   
+4. face_expression_model
+   - 7 emotion categories
+   - Confidence scores per emotion
+   
+5. face_recognition_model
+   - 128-dimensional face embeddings
+   - Face similarity comparison
+
+Model Files Location: /public/models/
+Model Size: ~15MB total
+Loading: Async on component mount
+
+Detection Features:
+- Real-time detection (1-second intervals)
+- Expression recognition
+- Head pose estimation (pitch, yaw, roll)
+- Blink detection via eye aspect ratio
+- Engagement score calculation
+- Eye contact monitoring
+
+================================================================================
+3. AUTHENTICATION & DATABASE
+================================================================================
+
+3.1 FIREBASE CLIENT SDK
+------------------------
+Package: firebase
+Version: 11.10.0
+Purpose: Client-side Firebase services
+Modules Used:
+- firebase/app: Core Firebase app
+- firebase/auth: Authentication
+- firebase/firestore: Database
+
+Configuration:
+```javascript
+{
+  apiKey: "AIzaSyAEQaF9KULCeGqp1xFWaZxSuiXjR-0TeD8",
+  authDomain: "mockzilla-59fc8.firebaseapp.com",
+  projectId: "mockzilla-59fc8",
+  storageBucket: "mockzilla-59fc8.firebasestorage.app",
+  messagingSenderId: "250482588617",
+  appId: "1:250482588617:web:ee7451041f930dbe9e0618",
+  measurementId: "G-KZMNZXLLXW"
+}
+```
+
+Authentication Methods:
+- Email/Password authentication
+- ID token generation
+- Session management
+
+Firestore Usage:
+- Real-time data sync
+- Optimistic updates
+- Offline support
+
+3.2 FIREBASE ADMIN SDK
+-----------------------
+Package: firebase-admin
+Version: 13.4.0
+Purpose: Server-side Firebase operations
+Modules Used:
+- firebase-admin/app: Admin app
+- firebase-admin/auth: User management
+- firebase-admin/firestore: Database operations
+
+Environment Variables Required:
+- FIREBASE_PROJECT_ID
+- FIREBASE_CLIENT_EMAIL
+- FIREBASE_PRIVATE_KEY
+
+Features:
+- Session cookie verification
+- User creation and management
+- Database read/write operations
+- Security bypassing for admin tasks
+
+Session Configuration:
+- Duration: 7 days (604800 seconds)
+- HTTP-only: true
+- Secure: true (production)
+- SameSite: lax
+
+================================================================================
+4. UI FRAMEWORK & STYLING
+================================================================================
+
+4.1 TAILWIND CSS
+----------------
+Package: tailwindcss
+Version: 4.x
+Purpose: Utility-first CSS framework
+
+Related Packages:
+- @tailwindcss/postcss: 4.x (PostCSS plugin)
+- tailwindcss-animate: 1.0.7 (animations)
+- tailwind-merge: 3.0.2 (class merging)
+- clsx: 2.1.1 (conditional classes)
+
+Configuration (globals.css):
+Custom Design Tokens:
+```css
+--color-success-100: #49de50
+--color-success-200: #42c748
+--color-destructive-100: #f75353
+--color-destructive-200: #c44141
+--color-primary-100: #dddfff
+--color-primary-200: #cac5fe
+--color-light-100: #d6e0ff
+--color-dark-100: #020408
+--color-dark-200: #27282f
+--color-dark-300: #242633
+--font-mona-sans: "Mona Sans", sans-serif
+--bg-pattern: url("/pattern.png")
+```
+
+Theme Features:
+- Dark mode support via next-themes
+- Custom color system with oklch
+- Consistent spacing scale
+- Typography system
+- Border radius: 0.625rem
+- Animation utilities
+
+4.2 RADIX UI
+------------
+Purpose: Accessible component primitives
+Packages:
+- @radix-ui/react-label: 2.1.2
+- @radix-ui/react-slot: 1.1.2
+
+Benefits:
+- WAI-ARIA compliant
+- Keyboard navigation
+- Focus management
+- Screen reader support
+- Unstyled by default (style with Tailwind)
+
+4.3 CLASS VARIANCE AUTHORITY
+-----------------------------
+Package: class-variance-authority
+Version: 0.7.1
+Purpose: Variant-based component styling
+
+Usage Pattern:
+```typescript
+const buttonVariants = cva("base-classes", {
+  variants: {
+    variant: {
+      default: "default-classes",
+      destructive: "destructive-classes"
+    },
+    size: {
+      default: "default-size",
+      sm: "small-size"
+    }
+  }
+})
+```
+
+Benefits:
+- Type-safe variants
+- Composable styles
+- Automatic class merging
+- IntelliSense support
+
+4.4 THEME MANAGEMENT
+--------------------
+Package: next-themes
+Version: 0.4.6
+Purpose: Theme switching for Next.js
+
+Features:
+- System preference detection
+- Manual theme toggle
+- No flash on load
+- SSR compatible
+- Local storage persistence
+
+================================================================================
+5. FORM HANDLING & VALIDATION
+================================================================================
+
+5.1 REACT HOOK FORM
+-------------------
+Package: react-hook-form
+Version: 7.54.2
+Purpose: Performant form management
+
+Key Features:
+- Minimal re-renders
+- Easy validation
+- Field arrays support
+- Controlled/uncontrolled modes
+- TypeScript support
+- Small bundle size (8.5kb)
+
+Usage Pattern:
+```typescript
+const form = useForm<FormSchema>({
+  resolver: zodResolver(schema),
+  defaultValues: { ... }
+})
+```
+
+Form Submission:
+```typescript
+const onSubmit = async (data: FormData) => {
+  // Handle form submission
+}
+```
+
+5.2 ZOD
+-------
+Package: zod
+Version: 3.24.2
+Purpose: TypeScript-first schema validation
+
+Key Features:
+- Type inference
+- Runtime validation
+- Composable schemas
+- Error messages
+- Transform data
+
+Example Schema:
+```typescript
+const authSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(3),
+  name: z.string().min(3).optional()
+})
+```
+
+Integration:
+Package: @hookform/resolvers
+Version: 4.1.3
+Purpose: Connect Zod with React Hook Form
+
+================================================================================
+6. UTILITIES & HELPERS
+================================================================================
+
+6.1 DATE MANIPULATION
+----------------------
+Package: dayjs
+Version: 1.11.13
+Purpose: Date formatting and manipulation
+
+Why Dayjs:
+- 2KB gzipped (vs 69KB for moment.js)
+- Immutable API
+- Moment.js-compatible API
+- Plugin system
+- i18n support
+
+Usage in Project:
+- Format interview timestamps
+- Display feedback dates
+- Calculate durations
+- Relative time ("2 hours ago")
+
+Common Formats:
+```javascript
+dayjs(date).format("MMM D, YYYY h:mm A")
+// Output: "Dec 10, 2025 3:45 PM"
+```
+
+6.2 ICONS
+---------
+Package: lucide-react
+Version: 0.482.0
+Purpose: Icon library for React
+
+Features:
+- 1000+ icons
+- Customizable size/color
+- Tree-shakeable
+- Consistent design
+- React components
+
+Usage:
+```typescript
+import { Star, Calendar, User } from "lucide-react"
+<Star className="w-5 h-5" />
+```
+
+6.3 NOTIFICATIONS
+-----------------
+Package: sonner
+Version: 2.0.1
+Purpose: Toast notification system
+
+Features:
+- Beautiful default styling
+- Promise handling
+- Custom JSX content
+- Position control
+- Dismissible
+- Rich colors (success, error, info)
+
+Usage:
+```typescript
+import { toast } from "sonner"
+toast.success("Interview completed!")
+toast.error("Failed to save feedback")
+```
+
+================================================================================
+7. DEVELOPMENT TOOLS
+================================================================================
+
+7.1 ESLINT
+----------
+Package: eslint
+Version: 9.x
+Purpose: Code linting and quality
+
+Configuration:
+- eslint-config-next: 15.2.2 (Next.js rules)
+- @eslint/eslintrc: 3.x (config format)
+
+Rules:
+- React hooks rules
+- Next.js best practices
+- Accessibility checks
+- Import order
+- Unused variables detection
+
+Build Configuration:
+- Ignored during production builds
+- Prevents build failures from warnings
+- Can be re-enabled for stricter CI
+
+7.2 POSTCSS
+-----------
+Package: @tailwindcss/postcss
+Version: 4.x
+Purpose: CSS processing for Tailwind
+
+Configuration (postcss.config.mjs):
+```javascript
+export default {
+  plugins: {
+    '@tailwindcss/postcss': {}
+  }
+}
+```
+
+Processing:
+- Tailwind class expansion
+- CSS optimization
+- Vendor prefixing
+- Minification (production)
+
+================================================================================
+8. BROWSER APIs USED
+================================================================================
+
+8.1 WEB SPEECH API
+------------------
+No Package Required (Native Browser API)
+
+SpeechRecognition:
+- Continuous recognition
+- Interim results
+- Language selection
+- Confidence scores
+- Result index tracking
+
+Properties Used:
+```javascript
+recognition.continuous = true
+recognition.interimResults = true
+recognition.lang = "en-US" // or selected language
+```
+
+Events:
+- onstart: Recognition started
+- onresult: Speech detected
+- onend: Recognition stopped
+- onerror: Error occurred
+
+SpeechSynthesis:
+- Text-to-speech output
+- Voice selection
+- Rate/pitch/volume control
+- Multi-language support
+
+Properties:
+```javascript
+utterance.voice = selectedVoice
+utterance.rate = 1.0 // 0.5 to 2.0
+utterance.lang = "en-US"
+```
+
+8.2 MEDIA DEVICES API
+---------------------
+No Package Required (Native Browser API)
+
+getUserMedia():
+- Camera access for face detection
+- Microphone access (future feature)
+- Permission handling
+- Stream management
+
+Configuration:
+```javascript
+navigator.mediaDevices.getUserMedia({
+  video: {
+    width: { ideal: 640 },
+    height: { ideal: 480 },
+    facingMode: "user"
+  }
+})
+```
+
+8.3 CANVAS API
+--------------
+No Package Required (Native Browser API)
+
+Used For:
+- Drawing face detection boxes
+- Rendering facial landmarks
+- Real-time overlay graphics
+- Expression visualization
+
+================================================================================
+9. ADDITIONAL PACKAGES
+================================================================================
+
+9.1 VAPI AI
+-----------
+Package: @vapi-ai/web
+Version: 2.3.9
+Purpose: Voice AI platform integration
+Status: Configured but not actively used
+Future Use: Alternative AI conversation provider
+
+9.2 TYPE DEFINITIONS
+--------------------
+All type definitions in: types/index.d.ts
+Global interfaces (no imports needed):
+- User
+- Interview
+- Feedback
+- CreateFeedbackParams
+- AgentProps
+- InterviewCardProps
+- RouteParams
+- etc.
+
+================================================================================
+10. PACKAGE.JSON SUMMARY
+================================================================================
+
+Total Dependencies: 24
+Total Dev Dependencies: 8
+Private Package: true
+Bundle Size (Estimated): ~500KB (gzipped)
+Node Version Required: 20+
+Package Manager: npm
+
+Key Scripts:
+1. npm run dev → Development server (Turbopack)
+2. npm run build → Production build
+3. npm run start → Production server
+4. npm run lint → Code linting
+
+Installation:
+```bash
+cd ai_mock_interviews
+npm install
+```
+
+Environment Setup:
+```bash
+# .env.local file
+FIREBASE_PROJECT_ID=mockzilla-59fc8
+FIREBASE_CLIENT_EMAIL=your-service-account@mockzilla-59fc8.iam.gserviceaccount.com
+FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+GOOGLE_GENERATIVE_AI_API_KEY=your-gemini-api-key
+```
+
+Development:
+```bash
+npm run dev
+# Opens http://localhost:3000
+```
+
+Production Build:
+```bash
+npm run build
+npm run start
+# Runs optimized production build
+```

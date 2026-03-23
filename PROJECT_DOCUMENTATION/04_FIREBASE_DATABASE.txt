@@ -1,0 +1,874 @@
+================================================================================
+FIREBASE CONFIGURATION & DATABASE
+================================================================================
+Project: Mockzilla
+Firebase Project ID: mockzilla-59fc8
+Database: Cloud Firestore (Native Mode)
+Region: us-central (multi-region)
+
+================================================================================
+1. FIREBASE PROJECT SETUP
+================================================================================
+
+1.1 PROJECT INFORMATION
+-----------------------
+Project Name: mockzilla-59fc8
+Project Number: 250482588617
+Project ID: mockzilla-59fc8
+Location: Global
+Created: 2025
+
+Firebase Services Enabled:
+✓ Authentication (Email/Password)
+✓ Cloud Firestore (Database)
+✓ Hosting (Optional)
+✓ Analytics (measurementId configured)
+✓ Storage (firebasestorage.app)
+
+1.2 FIREBASE CONSOLE ACCESS
+----------------------------
+URL: https://console.firebase.google.com/project/mockzilla-59fc8
+Access: Project owners and editors
+
+Navigation:
+- Authentication → Users, Sign-in methods
+- Firestore Database → Data, Rules, Indexes
+- Storage → Files, Rules
+- Hosting → Deploys, Domains
+- Analytics → Dashboard, Events
+
+================================================================================
+2. AUTHENTICATION CONFIGURATION
+================================================================================
+
+2.1 SIGN-IN METHODS
+-------------------
+Enabled Methods:
+1. Email/Password
+   - Status: Enabled
+   - Email enumeration protection: Enabled
+   - Email link sign-in: Disabled
+   - Password requirements: Default (min 6 chars Firebase)
+
+Disabled Methods:
+- Google
+- Facebook
+- Twitter
+- GitHub
+- Phone
+- Anonymous
+- Apple
+- Microsoft
+- Yahoo
+
+To Enable Additional Methods:
+1. Go to Authentication → Sign-in method
+2. Click on provider
+3. Enable toggle
+4. Configure OAuth credentials
+5. Add authorized domains
+
+2.2 AUTHORIZED DOMAINS
+----------------------
+Default Domains:
+- localhost (for development)
+- mockzilla-59fc8.firebaseapp.com
+- mockzilla-59fc8.web.app
+
+Custom Domains (If Deployed):
+- Add via Hosting → Custom domain
+- Configure DNS records
+- SSL automatically provisioned
+
+2.3 USER MANAGEMENT
+-------------------
+User Creation:
+- Via Firebase Client SDK (createUserWithEmailAndPassword)
+- Automatic UID generation
+- Email verification (optional, not currently enabled)
+- Custom claims (not currently used)
+
+User Data Storage:
+- Authentication: Email, UID, creation date
+- Firestore: Additional profile data
+
+User Deletion:
+- Via Firebase Console → Authentication → Users
+- Or via Admin SDK (not implemented in app)
+- Cascading delete (must manually delete Firestore docs)
+
+================================================================================
+3. CLOUD FIRESTORE CONFIGURATION
+================================================================================
+
+3.1 DATABASE STRUCTURE
+----------------------
+Mode: Native (not Datastore)
+Location: us-central (multi-region)
+Type: Production
+
+Collections:
+1. users
+2. interviews
+3. feedback
+
+3.2 COLLECTION: users
+---------------------
+Purpose: Store user profile information
+Document ID: Firebase Auth UID (manually set)
+Security: Users can only access own document
+
+Document Structure:
+```javascript
+{
+  name: "John Doe",              // string, required
+  email: "john@example.com",     // string, required
+  photoURL: "https://...",       // string, optional
+  avatar: "avatar-3",            // string, optional
+  // Future fields (commented in code):
+  // resumeURL: "https://...",
+  // bio: "Software developer...",
+  // skills: ["React", "Node.js"],
+  // experience: 5,
+  // location: "New York, US"
+}
+```
+
+Indexes:
+- None required (simple queries only)
+
+Typical Document Count:
+- One per user
+- Grows with user signups
+
+3.3 COLLECTION: interviews
+--------------------------
+Purpose: Store interview sessions and templates
+Document ID: Auto-generated or template ID
+Security: Users can read own interviews and builtin templates
+
+Document Structure:
+```javascript
+{
+  id: "abc123def456",            // string, document ID
+  userId: "firebase-uid",        // string, owner
+  role: "Software Engineer",     // string, job role
+  title: "Frontend Interview",   // string, optional
+  cover: "adobe.png",            // string, image filename
+  description: "...",            // string, optional
+  level: "mid",                  // string: junior|mid|senior
+  questions: [                   // array of strings
+    "Tell me about yourself",
+    "What is your experience with React?"
+  ],
+  techstack: [                   // array of strings
+    "react",
+    "typescript",
+    "nodejs"
+  ],
+  createdAt: "2025-12-10T10:30:00.000Z", // ISO 8601 timestamp
+  type: "interview",             // string: generate|interview
+  finalized: false,              // boolean, completion status
+  builtin: false,                // boolean, template flag
+  language: "en-US"              // string, interview language
+}
+```
+
+Special Documents:
+- builtin: true → Built-in interview templates
+- These are seeded or loaded from builtins.json
+- Accessible to all users for discovery
+
+Indexes Required:
+1. Composite Index 1:
+   - Fields: finalized (ASC), userId (ASC), createdAt (DESC)
+   - Purpose: Query user's completed interviews
+
+2. Composite Index 2:
+   - Fields: finalized (ASC), createdAt (DESC)
+   - Purpose: Query all completed interviews
+
+3. Single-field Index:
+   - Field: builtin (ASC)
+   - Purpose: Query built-in templates
+
+Creating Indexes:
+```bash
+firebase deploy --only firestore:indexes
+```
+
+Or via Firestore Console:
+- Database → Indexes → Create Index
+- Add fields and directions
+- Click "Create index"
+- Wait 5-10 minutes for index build
+
+Typical Document Count:
+- Built-in templates: ~10
+- User interviews: 10-100 per active user
+- Total: Scales with usage
+
+3.4 COLLECTION: feedback
+------------------------
+Purpose: Store interview performance feedback
+Document ID: Auto-generated or provided
+Security: Users can only access own feedback
+
+Document Structure:
+```javascript
+{
+  id: "feedback123",             // string, document ID
+  interviewId: "interview456",   // string, reference to interview
+  userId: "firebase-uid",        // string, owner
+  totalScore: 75,                // number, 0-100
+  categoryScores: [              // array of objects
+    {
+      name: "Communication Skills",
+      score: 80,                 // number, 0-100
+      comment: "Clear and concise responses..."
+    },
+    {
+      name: "Technical Knowledge",
+      score: 70,
+      comment: "Good understanding of concepts..."
+    }
+  ],
+  strengths: [                   // array of strings
+    "Excellent communication",
+    "Strong problem-solving skills"
+  ],
+  areasForImprovement: [         // array of strings
+    "Could elaborate more on technical details",
+    "Practice explaining complex concepts"
+  ],
+  finalAssessment: "Overall strong performance...", // string
+  createdAt: "2025-12-10T11:00:00.000Z", // ISO 8601 timestamp
+  generationTimedOut: false,     // boolean, optional
+  expressionFeedback: {          // object, optional
+    confidenceScore: 7,          // number, 0-10
+    eyeContactPercentage: 75.5,  // number, 0-100
+    emotionalStability: 8.2,     // number, 0-10
+    dominantExpressions: ["neutral", "happy"], // array
+    feedback: "Good body language..." // string
+  }
+}
+```
+
+Indexes Required:
+1. Composite Index:
+   - Fields: interviewId (ASC), userId (ASC)
+   - Purpose: Find feedback for user's interview
+
+Creating Index:
+- Automatically prompted when query fails
+- Or manually create via Console
+- Or define in firestore.indexes.json
+
+Typical Document Count:
+- One per completed interview
+- Scales with interview completions
+
+================================================================================
+4. FIRESTORE SECURITY RULES
+================================================================================
+
+4.1 CURRENT RULES (Recommended)
+--------------------------------
+File: firestore.rules (not in repository, set via Console)
+
+```javascript
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Users collection
+    match /users/{userId} {
+      // Users can only read/write their own profile
+      allow read, write: if request.auth != null 
+        && request.auth.uid == userId;
+    }
+    
+    // Interviews collection
+    match /interviews/{interviewId} {
+      // Users can read their own interviews and builtin templates
+      allow read: if request.auth != null && (
+        resource.data.userId == request.auth.uid || 
+        resource.data.builtin == true
+      );
+      
+      // Users can create interviews
+      allow create: if request.auth != null;
+      
+      // Users can update their own interviews
+      allow update: if request.auth != null 
+        && resource.data.userId == request.auth.uid;
+      
+      // Users can delete their own interviews
+      allow delete: if request.auth != null 
+        && resource.data.userId == request.auth.uid;
+    }
+    
+    // Feedback collection
+    match /feedback/{feedbackId} {
+      // Users can only access their own feedback
+      allow read, write: if request.auth != null 
+        && resource.data.userId == request.auth.uid;
+    }
+  }
+}
+```
+
+4.2 RULE TESTING
+----------------
+Via Firebase Console:
+1. Firestore Database → Rules → Simulator
+2. Select collection
+3. Choose operation (read/write)
+4. Set auth UID
+5. Test document path
+6. View allowed/denied result
+
+Via Firebase CLI:
+```bash
+firebase emulators:start --only firestore
+# Test rules locally before deploying
+```
+
+4.3 SECURITY BEST PRACTICES
+----------------------------
+✓ Always check request.auth != null
+✓ Validate request.auth.uid matches resource owner
+✓ Use resource.data for existing documents
+✓ Use request.resource.data for new/updated documents
+✓ Deny by default (no catch-all allow)
+✓ Test rules before production deployment
+
+Common Pitfalls:
+✗ Allowing access based on client-supplied data
+✗ Not validating auth for read operations
+✗ Overly permissive rules (allow read, write: if true)
+✗ Not testing edge cases
+
+================================================================================
+5. FIRESTORE INDEXES
+================================================================================
+
+5.1 INDEX CONFIGURATION FILE
+-----------------------------
+File: firestore.indexes.json
+Location: Root of project
+
+Content:
+```json
+{
+  "indexes": [
+    {
+      "collectionGroup": "interviews",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "finalized", "order": "ASCENDING" },
+        { "fieldPath": "userId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "interviews",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "finalized", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "feedback",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "interviewId", "order": "ASCENDING" },
+        { "fieldPath": "userId", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}
+```
+
+5.2 INDEX CREATION PROCESS
+---------------------------
+Automatic Creation:
+1. Run query that requires index
+2. Firestore throws FAILED_PRECONDITION error
+3. Error includes link to create index
+4. Click link → Opens Firebase Console
+5. Confirm index creation
+6. Wait 5-10 minutes for build
+7. Query works automatically after build
+
+Manual Creation:
+1. Define in firestore.indexes.json
+2. Run: firebase deploy --only firestore:indexes
+3. Wait for build completion
+4. Verify in Console → Indexes tab
+
+5.3 INDEX MONITORING
+--------------------
+Via Firebase Console:
+- Firestore Database → Indexes
+- View status: Building, Enabled, Error
+- Check index size and entry count
+- Delete unused indexes
+
+Index States:
+- Enabled: Ready to use
+- Building: In progress (5-10 min typical)
+- Error: Failed to build (check definition)
+- Needs Upgrade: Breaking change in Firestore
+
+5.4 QUERY OPTIMIZATION
+----------------------
+Fallback Strategy in Code:
+```typescript
+try {
+  // Try query with composite index
+  const results = await db
+    .collection("interviews")
+    .where("finalized", "==", true)
+    .where("userId", "!=", userId)
+    .orderBy("createdAt", "desc")
+    .limit(20)
+    .get();
+  
+  return results.docs.map(doc => doc.data());
+} catch (error) {
+  if (error.code === 'FAILED_PRECONDITION') {
+    // Fallback: simpler query + in-memory filter
+    const results = await db
+      .collection("interviews")
+      .where("finalized", "==", true)
+      .limit(40)
+      .get();
+    
+    return results.docs
+      .map(doc => doc.data())
+      .filter(item => item.userId !== userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 20);
+  }
+  throw error;
+}
+```
+
+Benefits:
+- App doesn't crash during index creation
+- Gradual migration to indexed queries
+- Better user experience
+- Automatic recovery when ready
+
+================================================================================
+6. DATA OPERATIONS
+================================================================================
+
+6.1 SERVER ACTIONS
+------------------
+File: lib/actions/general.action.ts
+
+All database operations use Firebase Admin SDK for security.
+
+6.1.1 CREATE FEEDBACK
+Function: createFeedback(params: CreateFeedbackParams)
+
+Process:
+1. Receive interview transcript and metadata
+2. Generate AI feedback using Gemini
+3. Parse feedback into structured format
+4. Add expression analysis if available
+5. Store in Firestore 'feedback' collection
+6. Return success status and document ID
+
+Timeout Handling:
+- AI generation timeout: 12 seconds
+- Retry once on failure
+- Fallback to local deterministic feedback
+- Never leave user without feedback
+
+Data Normalization:
+- Parse various AI response formats
+- Extract structured data from text
+- Handle JSON responses and plain text
+- Pretty-print JSON in finalAssessment
+- Ensure arrays for strengths/improvements
+
+6.1.2 GET INTERVIEW BY ID
+Function: getInterviewById(id: string)
+
+Simple Document Read:
+```typescript
+const interview = await db
+  .collection("interviews")
+  .doc(id)
+  .get();
+
+return interview.exists ? interview.data() as Interview : null;
+```
+
+6.1.3 GET FEEDBACK BY INTERVIEW ID
+Function: getFeedbackByInterviewId({ interviewId, userId })
+
+Query with Filters:
+```typescript
+const querySnapshot = await db
+  .collection("feedback")
+  .where("interviewId", "==", interviewId)
+  .where("userId", "==", userId)
+  .limit(1)
+  .get();
+
+if (querySnapshot.empty) return null;
+
+const feedbackDoc = querySnapshot.docs[0];
+return { id: feedbackDoc.id, ...feedbackDoc.data() } as Feedback;
+```
+
+Why Two Filters:
+- Ensures user can only access own feedback
+- Double security check
+- Works with Firestore security rules
+
+6.1.4 GET LATEST INTERVIEWS
+Function: getLatestInterviews({ userId, limit = 20 })
+
+Purpose: Discover interviews from other users
+
+Complex Query:
+```typescript
+const interviews = await db
+  .collection("interviews")
+  .orderBy("createdAt", "desc")
+  .where("finalized", "==", true)
+  .where("userId", "!=", userId)  // Requires composite index
+  .limit(limit)
+  .get();
+
+return interviews.docs.map(doc => ({
+  id: doc.id,
+  ...doc.data()
+})) as Interview[];
+```
+
+Fallback (No Index):
+```typescript
+// Simpler query without orderBy
+const fallbackSnap = await db
+  .collection("interviews")
+  .where("finalized", "==", true)
+  .limit(limit * 2)
+  .get();
+
+// Filter and sort in memory
+return fallbackSnap.docs
+  .map(doc => ({ id: doc.id, ...doc.data() }))
+  .filter(i => i.userId !== userId)
+  .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  .slice(0, limit) as Interview[];
+```
+
+6.1.5 GET INTERVIEWS BY USER ID
+Function: getInterviewsByUserId(userId: string)
+
+User's Interview History:
+```typescript
+const interviews = await db
+  .collection("interviews")
+  .where("userId", "==", userId)
+  .orderBy("createdAt", "desc")  // Requires composite index
+  .get();
+
+return interviews.docs.map(doc => ({
+  id: doc.id,
+  ...doc.data()
+})) as Interview[];
+```
+
+Fallback Strategy:
+- Same pattern as getLatestInterviews
+- Query without orderBy
+- Sort in memory
+- Return sorted array
+
+6.2 CLIENT-SIDE OPERATIONS
+---------------------------
+Limited to:
+- Reading current user's data
+- Real-time listeners (if implemented)
+- Optimistic updates (if implemented)
+
+Most operations go through Server Actions for security.
+
+================================================================================
+7. DATA SEEDING
+================================================================================
+
+7.1 BUILT-IN TEMPLATES
+-----------------------
+Source File: data/builtins.json
+Contains: 9 interview templates
+
+Seeding Process:
+1. Load builtins.json
+2. For each template:
+   - Add builtin: true flag
+   - Set document ID to template id
+   - Add createdAt timestamp
+   - Store in Firestore
+
+Seeding API:
+File: app/api/seed/builtins/route.ts (if exists)
+
+Manual Seeding:
+```typescript
+import builtinsData from '@/data/builtins.json';
+import { db } from '@/firebase/admin';
+
+async function seedBuiltins() {
+  for (const template of builtinsData) {
+    await db.collection('interviews').doc(template.id).set({
+      ...template,
+      builtin: true,
+      createdAt: new Date().toISOString()
+    });
+  }
+}
+```
+
+Benefits:
+- Consistent templates across deployments
+- Easy to update and version
+- Can be loaded client-side as fallback
+- No network delay for initial display
+
+7.2 FALLBACK LOADING
+---------------------
+If Firestore query fails or returns empty:
+```typescript
+try {
+  const snap = await db
+    .collection('interviews')
+    .where('builtin', '==', true)
+    .limit(20)
+    .get();
+  
+  if (snap.docs.length > 0) {
+    return snap.docs.map(doc => doc.data());
+  }
+} catch (error) {
+  console.warn('Firestore unavailable, using local fallback');
+}
+
+// Fallback to bundled JSON
+return builtinsData as Interview[];
+```
+
+Benefits:
+- Works without Firebase in development
+- Graceful degradation
+- Better user experience
+- No empty states
+
+================================================================================
+8. FIREBASE CONFIGURATION FILES
+================================================================================
+
+8.1 FIREBASE.JSON
+-----------------
+Purpose: Firebase project configuration
+Location: Root directory
+
+Typical Content:
+```json
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "hosting": {
+    "public": "out",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ]
+  }
+}
+```
+
+8.2 FIRESTORE.INDEXES.JSON
+---------------------------
+Purpose: Define composite indexes
+Auto-generated: When creating indexes via Console
+Manual editing: Possible for version control
+
+8.3 FIRESTORE.RULES
+--------------------
+Purpose: Security rules for Firestore
+Location: Not in repository (set via Console)
+Deployment: Via Firebase CLI or Console
+
+8.4 .FIREBASERC
+----------------
+Purpose: Associate local project with Firebase project
+Content:
+```json
+{
+  "projects": {
+    "default": "mockzilla-59fc8"
+  }
+}
+```
+
+================================================================================
+9. ENVIRONMENT VARIABLES
+================================================================================
+
+9.1 REQUIRED VARIABLES
+----------------------
+File: .env.local (not in repository)
+
+```bash
+# Firebase Admin SDK
+FIREBASE_PROJECT_ID=mockzilla-59fc8
+FIREBASE_CLIENT_EMAIL=firebase-adminsdk-xxxxx@mockzilla-59fc8.iam.gserviceaccount.com
+FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----
+...key content with actual newlines...
+-----END PRIVATE KEY-----
+"
+
+# Google AI (for Gemini)
+GOOGLE_GENERATIVE_AI_API_KEY=your-api-key-here
+```
+
+Important Notes:
+- FIREBASE_PRIVATE_KEY must have real newlines
+- Or use \\n in the string (replaced in code)
+- Never commit .env.local to repository
+- Add to .gitignore
+
+9.2 OBTAINING SERVICE ACCOUNT
+------------------------------
+Steps:
+1. Go to Firebase Console → Project Settings
+2. Click "Service Accounts" tab
+3. Click "Generate new private key"
+4. Download JSON file
+5. Extract values:
+   - project_id → FIREBASE_PROJECT_ID
+   - client_email → FIREBASE_CLIENT_EMAIL
+   - private_key → FIREBASE_PRIVATE_KEY
+
+9.3 PRODUCTION DEPLOYMENT
+--------------------------
+Vercel:
+1. Go to Project Settings → Environment Variables
+2. Add each variable
+3. Paste values (handle newlines in private key)
+4. Select environments (Production, Preview, Development)
+5. Save
+
+Other Platforms:
+- Follow platform's environment variable setup
+- Ensure newline handling in private key
+- Test with build preview before production
+
+================================================================================
+10. MONITORING & MAINTENANCE
+================================================================================
+
+10.1 FIREBASE CONSOLE MONITORING
+---------------------------------
+Authentication:
+- Monitor user signups
+- Track auth methods used
+- View failed login attempts
+- Check email verification status
+
+Firestore:
+- Monitor read/write operations
+- Check document count
+- View storage size
+- Track index usage
+
+Performance:
+- Query performance metrics
+- Slow queries identification
+- Index effectiveness
+
+10.2 COST MONITORING
+--------------------
+Firestore Pricing (Free Tier):
+- 50K document reads/day
+- 20K document writes/day
+- 20K document deletes/day
+- 1 GB storage
+
+Exceeding Free Tier:
+- $0.06 per 100K reads
+- $0.18 per 100K writes
+- $0.02 per 100K deletes
+- $0.18/GB storage
+
+Cost Optimization:
+- Use indexes effectively
+- Limit query results
+- Cache frequent reads
+- Batch operations when possible
+
+10.3 BACKUP STRATEGY
+--------------------
+Manual Backups:
+1. Go to Firestore → Import/Export
+2. Select collections
+3. Export to Cloud Storage
+4. Download or schedule regular exports
+
+Automated Backups:
+- Set up scheduled exports
+- Cloud Functions to trigger exports
+- Store in Cloud Storage or external
+
+Data Export Format:
+- Firestore native format
+- Can re-import to same or different project
+
+10.4 TROUBLESHOOTING
+--------------------
+Common Issues:
+
+1. "FAILED_PRECONDITION" Error
+   - Missing composite index
+   - Click link in error to create
+   - Or define in firestore.indexes.json
+
+2. "Permission Denied"
+   - Check Firestore security rules
+   - Verify user authentication
+   - Check request.auth.uid
+
+3. "Admin SDK Not Initialized"
+   - Check environment variables
+   - Verify .env.local exists
+   - Restart development server
+
+4. "Document Not Found"
+   - Check document ID
+   - Verify collection name
+   - Check user has permission
+
+5. Slow Queries
+   - Add composite indexes
+   - Limit result size
+   - Use pagination
+   - Check index efficiency
+
+Debugging Tools:
+- Firebase Emulator Suite (local testing)
+- Firestore Rules Simulator
+- Firebase Console logs
+- Browser DevTools (Network tab)

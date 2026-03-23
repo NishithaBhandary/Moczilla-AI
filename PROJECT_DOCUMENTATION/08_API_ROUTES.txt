@@ -1,0 +1,1003 @@
+================================================================================
+API ROUTES DOCUMENTATION - Complete Specification
+================================================================================
+Backend: Next.js 15 App Router API Routes
+AI Model: Google Gemini 2.0 Flash Exp
+Database: Firebase Firestore
+Total Endpoints: 11
+
+================================================================================
+TABLE OF CONTENTS
+================================================================================
+1. API Architecture Overview
+2. Interview Endpoints (/api/interview/*)
+3. Utility Endpoints
+4. Request/Response Formats
+5. Error Handling
+6. Rate Limiting & Security
+7. Testing APIs
+
+================================================================================
+1. API ARCHITECTURE OVERVIEW
+================================================================================
+
+1.1 ROUTE STRUCTURE
+-------------------
+Location: app/api/
+Organization: Feature-based directories
+
+Directory Tree:
+```
+app/api/
+├── interview/
+│   ├── start/route.ts          # Initialize interview session
+│   ├── respond/route.ts         # Get AI response to user message
+│   ├── assess/route.ts          # Generate final assessment
+│   ├── generate-questions/route.ts  # Generate custom questions
+│   ├── analyze-expressions/route.ts # Analyze facial expressions
+│   ├── explain/route.ts         # Explain interview concepts
+│   └── record/route.ts          # Record interview data (unused)
+├── builtins/route.ts            # Get built-in interview templates
+├── seed/
+│   └── builtins/route.ts        # Seed database with templates
+├── tts/route.ts                 # Text-to-speech generation
+└── vapi/
+    └── generate/route.ts        # VAPI integration (experimental)
+```
+
+1.2 COMMON PATTERNS
+-------------------
+All Routes Follow:
+- Next.js 15 App Router conventions
+- Named exports (GET, POST, PUT, DELETE)
+- NextResponse for responses
+- Try-catch error handling
+- JSON request/response bodies
+
+Standard Error Response:
+```typescript
+{
+  success: false,
+  error: string,
+  details?: any
+}
+```
+
+Standard Success Response:
+```typescript
+{
+  success: true,
+  [data_key]: any
+}
+```
+
+1.3 AUTHENTICATION
+------------------
+Current: Session-based (Firebase Auth cookies)
+Future: JWT tokens, API keys
+
+Auth Check Example:
+```typescript
+import { auth } from '@/firebase/admin';
+
+export async function POST(request: Request) {
+  try {
+    const sessionCookie = request.cookies.get('session')?.value;
+    if (!sessionCookie) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+    
+    const decodedClaims = await auth.verifySessionCookie(sessionCookie);
+    const userId = decodedClaims.uid;
+    
+    // Continue with authenticated request...
+  } catch (error) {
+    return NextResponse.json(
+      { success: false, error: 'Invalid session' },
+      { status: 401 }
+    );
+  }
+}
+```
+
+================================================================================
+2. INTERVIEW ENDPOINTS
+================================================================================
+
+2.1 START INTERVIEW - /api/interview/start
+-------------------------------------------
+Method: POST
+Purpose: Initialize interview session, create interview document
+
+Request Body:
+```typescript
+{
+  type: string;              // Interview type/position
+  role?: string;             // Job role
+  userid?: string;           // Firebase user ID
+  username?: string;         // User's name
+  questions?: string[];      // Predefined questions
+  templateId?: string;       // Built-in template ID
+  interviewId?: string;      // Existing interview ID
+  language?: string;         // Language code (default: en-US)
+}
+```
+
+Response:
+```typescript
+{
+  success: true,
+  interviewId: string,       // Firestore document ID
+  session: {
+    id: string,              // Same as interviewId
+    systemMessage: string    // AI system prompt
+  },
+  greeting?: string          // Optional greeting message
+}
+```
+
+Process:
+1. Extract request parameters
+2. Determine language from request (default: en-US)
+3. Create system message with language instructions
+4. Load template data if templateId provided
+5. Create interview document in Firestore
+6. Generate AI greeting (optional)
+7. Return session details
+
+Code Walkthrough:
+```typescript
+export async function POST(request: Request) {
+  const body = await request.json();
+  const type = body.type || 'interview';
+  const language = body.language || 'en-US';
+  
+  // Build system message with language instruction
+  let systemMessage = 'You are an AI interviewer.';
+  const languageInstructions: Record<string, string> = {
+    "en-US": "Conduct the interview in English.",
+    "hi-IN": "साक्षात्कार हिंदी में आयोजित करें।",
+    "es-ES": "Realiza la entrevista en español.",
+    // ... other languages
+  };
+  systemMessage += " " + (languageInstructions[language] || languageInstructions["en-US"]);
+  
+  // Create interview document
+  const docRef = db.collection('interviews').doc();
+  const interviewPayload = {
+    builtin: false,
+    type,
+    role: body.role || 'Interview',
+    questions: body.questions || [],
+    finalized: false,
+    createdAt: new Date().toISOString(),
+    userId: body.userid || null,
+    language: language,
+  };
+  
+  // Enrich with template data if available
+  const templateId = body.templateId;
+  if (templateId) {
+    const builtins = await import('../../../../data/builtins.json');
+    const match = builtins.default.find(it => it.id === templateId);
+    if (match) {
+      interviewPayload.title = match.title;
+      interviewPayload.cover = match.cover;
+      interviewPayload.questions = match.questions;
+    }
+  }
+  
+  await docRef.set(interviewPayload);
+  
+  // Generate greeting using Gemini AI
+  const greeting = await generateGreeting(systemMessage, type, language);
+  
+  return NextResponse.json({
+    success: true,
+    interviewId: docRef.id,
+    session: { id: docRef.id, systemMessage },
+    greeting
+  });
+}
+```
+
+Error Handling:
+- Firestore unavailable: Return transient ID
+- Template not found: Proceed without enrichment
+- AI greeting fails: Return without greeting
+
+Example Request:
+```bash
+curl -X POST http://localhost:3000/api/interview/start \
+  -H "Content-Type: application/json" \
+  -d '{
+    "type": "Frontend Developer",
+    "userid": "abc123",
+    "username": "John Doe",
+    "templateId": "react-interview",
+    "language": "en-US"
+  }'
+```
+
+Example Response:
+```json
+{
+  "success": true,
+  "interviewId": "xyz789",
+  "session": {
+    "id": "xyz789",
+    "systemMessage": "You are an AI interviewer. Conduct the interview in English."
+  },
+  "greeting": "Hello John! I'm excited to interview you for the Frontend Developer position today. Let's begin with your introduction."
+}
+```
+
+2.2 RESPOND TO USER - /api/interview/respond
+---------------------------------------------
+Method: POST
+Purpose: Get AI response to user's message during interview
+
+Request Body:
+```typescript
+{
+  userId: string;            // Firebase user ID
+  interviewId: string;       // Current interview ID
+  userMessage: string;       // User's transcribed speech
+  language?: string;         // Language code (default: en-US)
+}
+```
+
+Response:
+```typescript
+{
+  success: true,
+  response: string           // AI's response text
+}
+```
+
+Process:
+1. Validate request parameters
+2. Retrieve interview context from Firestore
+3. Build conversation history
+4. Construct AI prompt with language context
+5. Call Gemini AI API
+6. Extract and return response
+7. Update interview document with new message
+
+Implementation:
+```typescript
+import { GoogleGenerativeAI } from '@google/generative-ai';
+
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
+const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash-exp' });
+
+export async function POST(request: Request) {
+  const { userId, interviewId, userMessage, language = 'en-US' } = await request.json();
+  
+  // Get interview context
+  const interviewDoc = await db.collection('interviews').doc(interviewId).get();
+  if (!interviewDoc.exists) {
+    return NextResponse.json(
+      { success: false, error: 'Interview not found' },
+      { status: 404 }
+    );
+  }
+  
+  const interviewData = interviewDoc.data();
+  const type = interviewData?.type || 'General';
+  const questions = interviewData?.questions || [];
+  
+  // Build prompt
+  const languageName = SUPPORTED_LANGUAGES.find(l => l.code === language)?.name || "English";
+  const systemPrompt = `You are an AI interviewer conducting a ${type} interview in ${languageName}.
+    Ask relevant technical questions, provide constructive feedback, and assess the candidate's responses.
+    Keep your responses concise (2-3 sentences) and conversational.
+    Respond in ${languageName} language only.`;
+  
+  const prompt = `${systemPrompt}
+    
+    Interview Questions:
+    ${questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}
+    
+    User's Response: "${userMessage}"
+    
+    Your Response (in ${languageName}):`;
+  
+  // Call AI
+  const result = await model.generateContent(prompt);
+  const response = result.response.text().trim();
+  
+  // Update interview document
+  await db.collection('interviews').doc(interviewId).update({
+    lastMessageAt: new Date().toISOString(),
+    messageCount: (interviewData?.messageCount || 0) + 1
+  });
+  
+  return NextResponse.json({
+    success: true,
+    response
+  });
+}
+```
+
+Rate Limiting:
+- 10 requests per second per user (future)
+- Exponential backoff on AI API errors
+
+Error Handling:
+- Interview not found: 404 error
+- AI API failure: Retry with exponential backoff
+- Network timeout: Return generic response
+
+Example Request:
+```bash
+curl -X POST http://localhost:3000/api/interview/respond \
+  -H "Content-Type: application/json" \
+  -d '{
+    "userId": "abc123",
+    "interviewId": "xyz789",
+    "userMessage": "I have 5 years of experience with React and TypeScript",
+    "language": "en-US"
+  }'
+```
+
+Example Response:
+```json
+{
+  "success": true,
+  "response": "That's impressive! Can you tell me about a challenging React project you worked on and how you overcame the technical challenges?"
+}
+```
+
+2.3 ASSESS INTERVIEW - /api/interview/assess
+---------------------------------------------
+Method: POST
+Purpose: Generate comprehensive feedback after interview completion
+
+Request Body:
+```typescript
+{
+  userId: string;
+  interviewId: string;
+  transcript: Array<{
+    role: "user" | "assistant";
+    content: string;
+  }>;
+  expressionFeedback?: {
+    confidenceScore: number;
+    eyeContactPercentage: number;
+    emotionalStability: number;
+    dominantExpressions: string[];
+    feedback: string;
+  };
+  language?: string;
+}
+```
+
+Response:
+```typescript
+{
+  success: true,
+  assessment: {
+    technicalScore: number;        // 0-10
+    communicationScore: number;    // 0-10
+    problemSolvingScore: number;   // 0-10
+    overallScore: number;          // 0-10
+    strengths: string[];           // 3-5 strengths
+    improvements: string[];        // 3-5 improvements
+    detailedFeedback: string;      // Comprehensive feedback
+  }
+}
+```
+
+Process:
+1. Receive transcript and expression data
+2. Analyze conversation for technical accuracy
+3. Evaluate communication clarity
+4. Assess problem-solving approach
+5. Calculate scores (0-10 scale)
+6. Identify strengths and areas for improvement
+7. Generate detailed narrative feedback
+8. Combine with expression feedback if available
+
+AI Prompt Structure:
+```typescript
+const assessmentPrompt = `You are an expert technical interviewer analyzing an interview transcript.
+
+Language: ${languageName}
+Interview Type: ${interviewType}
+
+Transcript:
+${transcript.map(msg => `${msg.role === 'user' ? 'Candidate' : 'Interviewer'}: ${msg.content}`).join('\n\n')}
+
+${expressionFeedback ? `
+Non-Verbal Communication Analysis:
+- Confidence Score: ${expressionFeedback.confidenceScore}/10
+- Eye Contact: ${expressionFeedback.eyeContactPercentage}%
+- Emotional Stability: ${expressionFeedback.emotionalStability}/10
+- Dominant Expressions: ${expressionFeedback.dominantExpressions.join(', ')}
+` : ''}
+
+Please provide:
+1. Technical Score (0-10): Evaluate technical knowledge and accuracy
+2. Communication Score (0-10): Evaluate clarity and articulation
+3. Problem Solving Score (0-10): Evaluate analytical thinking
+4. Overall Score (0-10): Weighted average
+5. 3-5 Strengths: Specific positive observations
+6. 3-5 Areas for Improvement: Constructive suggestions
+7. Detailed Feedback: 3-4 paragraphs of comprehensive assessment
+
+Respond in ${languageName} language.
+Format as JSON:
+{
+  "technicalScore": number,
+  "communicationScore": number,
+  "problemSolvingScore": number,
+  "overallScore": number,
+  "strengths": string[],
+  "improvements": string[],
+  "detailedFeedback": string
+}`;
+```
+
+Scoring Algorithm:
+```typescript
+// Weighted average for overall score
+const weights = {
+  technical: 0.40,      // 40%
+  communication: 0.30,  // 30%
+  problemSolving: 0.30  // 30%
+};
+
+const overallScore = Math.round(
+  (technicalScore * weights.technical) +
+  (communicationScore * weights.communication) +
+  (problemSolvingScore * weights.problemSolving)
+);
+
+// Adjust for expression feedback (bonus/penalty up to ±1 point)
+if (expressionFeedback) {
+  const expressionBonus = (
+    (expressionFeedback.confidenceScore / 10) * 0.5 +
+    (expressionFeedback.eyeContactPercentage / 100) * 0.3 +
+    (expressionFeedback.emotionalStability / 10) * 0.2
+  );
+  overallScore = Math.max(0, Math.min(10, overallScore + expressionBonus - 0.5));
+}
+```
+
+2.4 GENERATE QUESTIONS - /api/interview/generate-questions
+-----------------------------------------------------------
+Method: POST
+Purpose: Generate custom interview questions using AI
+
+Request Body:
+```typescript
+{
+  type: string;              // Interview type/position
+  difficulty?: string;       // "easy" | "medium" | "hard"
+  count?: number;            // Number of questions (default: 5)
+  topics?: string[];         // Specific topics to cover
+  language?: string;         // Language code
+}
+```
+
+Response:
+```typescript
+{
+  success: true,
+  questions: string[]        // Array of generated questions
+}
+```
+
+Implementation:
+```typescript
+export async function POST(request: Request) {
+  const { type, difficulty = 'medium', count = 5, topics, language = 'en-US' } = await request.json();
+  
+  const languageName = SUPPORTED_LANGUAGES.find(l => l.code === language)?.name || "English";
+  
+  let prompt = `Generate ${count} ${difficulty} interview questions for a ${type} position.
+    Language: ${languageName}
+    
+    Requirements:
+    - Questions should test technical knowledge and practical skills
+    - Mix of conceptual and scenario-based questions
+    - Appropriate difficulty level: ${difficulty}
+    - Questions in ${languageName} language`;
+  
+  if (topics && topics.length > 0) {
+    prompt += `\n    - Focus on these topics: ${topics.join(', ')}`;
+  }
+  
+  prompt += `\n\nReturn ONLY a JSON array of questions. Example: ["Question 1?", "Question 2?"]`;
+  
+  const result = await model.generateContent(prompt);
+  const text = result.response.text().trim();
+  
+  // Parse JSON response
+  const jsonMatch = text.match(/\[[\s\S]*\]/);
+  if (!jsonMatch) {
+    throw new Error('Invalid response format');
+  }
+  
+  const questions = JSON.parse(jsonMatch[0]);
+  
+  return NextResponse.json({
+    success: true,
+    questions
+  });
+}
+```
+
+Example Request:
+```bash
+curl -X POST http://localhost:3000/api/interview/generate-questions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "type": "React Developer",
+    "difficulty": "hard",
+    "count": 3,
+    "topics": ["hooks", "performance", "state management"],
+    "language": "en-US"
+  }'
+```
+
+Example Response:
+```json
+{
+  "success": true,
+  "questions": [
+    "Explain how React's reconciliation algorithm works and how you can optimize it for large lists.",
+    "Describe a scenario where you would use useReducer instead of useState, and implement a custom hook for complex state logic.",
+    "How would you implement code-splitting and lazy loading in a large React application to improve initial load time?"
+  ]
+}
+```
+
+2.5 ANALYZE EXPRESSIONS - /api/interview/analyze-expressions
+-------------------------------------------------------------
+Method: POST
+Purpose: Analyze facial expression data and generate feedback
+
+Request Body:
+```typescript
+{
+  expressionData: Array<{
+    timestamp: number;
+    expressions: {
+      neutral: number;
+      happy: number;
+      sad: number;
+      angry: number;
+      fearful: number;
+      disgusted: number;
+      surprised: number;
+    };
+    faceDetected: boolean;
+    lookingAtCamera: boolean;
+    headPose?: {
+      pitch: number;
+      yaw: number;
+      roll: number;
+    };
+    blinkDetected?: boolean;
+    engagementScore?: number;
+  }>;
+  language?: string;
+}
+```
+
+Response:
+```typescript
+{
+  success: true,
+  feedback: {
+    confidenceScore: number;        // 0-10
+    eyeContactPercentage: number;   // 0-100
+    emotionalStability: number;     // 0-10
+    dominantExpressions: string[];  // Top 3
+    feedback: string;               // AI-generated feedback
+    avgEngagementScore: number;     // 0-100
+    blinkRate: number;              // Per minute
+    headStability: number;          // 0-100
+    faceDetectionRate: number;      // 0-100
+  }
+}
+```
+
+Analysis Process:
+```typescript
+function analyzeExpressions(data: ExpressionData[]) {
+  const totalSamples = data.length;
+  
+  // Face detection rate
+  const faceDetectedCount = data.filter(d => d.faceDetected).length;
+  const faceDetectionRate = (faceDetectedCount / totalSamples) * 100;
+  
+  // Filter valid samples (face detected)
+  const validSamples = data.filter(d => d.faceDetected);
+  
+  // Eye contact
+  const eyeContactCount = validSamples.filter(d => d.lookingAtCamera).length;
+  const eyeContactPercentage = (eyeContactCount / validSamples.length) * 100;
+  
+  // Average engagement
+  const engagementScores = validSamples
+    .filter(d => d.engagementScore !== undefined)
+    .map(d => d.engagementScore!);
+  const avgEngagementScore = engagementScores.reduce((sum, s) => sum + s, 0) / engagementScores.length;
+  
+  // Blink rate
+  const blinkCount = data.filter(d => d.blinkDetected).length;
+  const durationMinutes = (data[data.length - 1].timestamp - data[0].timestamp) / 60000;
+  const blinkRate = blinkCount / durationMinutes;
+  
+  // Head stability
+  const headPoseData = validSamples.filter(d => d.headPose);
+  const avgYaw = headPoseData.reduce((sum, d) => sum + Math.abs(d.headPose!.yaw), 0) / headPoseData.length;
+  const avgPitch = headPoseData.reduce((sum, d) => sum + Math.abs(d.headPose!.pitch), 0) / headPoseData.length;
+  const headStability = Math.max(0, 100 - (avgYaw + avgPitch) / 2);
+  
+  // Expression aggregation
+  const expressionTotals = {
+    neutral: 0, happy: 0, sad: 0, angry: 0,
+    fearful: 0, disgusted: 0, surprised: 0
+  };
+  
+  validSamples.forEach(sample => {
+    Object.keys(sample.expressions).forEach(key => {
+      expressionTotals[key] += sample.expressions[key];
+    });
+  });
+  
+  // Dominant expressions
+  const avgExpressions = Object.keys(expressionTotals).map(key => ({
+    expression: key,
+    average: expressionTotals[key] / validSamples.length,
+    percentage: (expressionTotals[key] / validSamples.length) * 100
+  }));
+  
+  const dominantExpressions = avgExpressions
+    .sort((a, b) => b.average - a.average)
+    .slice(0, 3)
+    .map(e => e.expression);
+  
+  // Emotional stability (low variance = high stability)
+  const expressionVariances = Object.keys(expressionTotals).map(key => {
+    const values = validSamples.map(s => s.expressions[key]);
+    const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+    const variance = values.reduce((sum, v) => sum + Math.pow(v - mean, 2), 0) / values.length;
+    return variance;
+  });
+  const avgVariance = expressionVariances.reduce((sum, v) => sum + v, 0) / expressionVariances.length;
+  const emotionalStability = Math.max(0, Math.min(10, 10 - (avgVariance * 50)));
+  
+  // Confidence score
+  const positiveExpressions = (expressionTotals.happy + expressionTotals.neutral) / validSamples.length;
+  const confidenceScore = Math.round(
+    Math.min(10,
+      (faceDetectionRate / 10) * 0.2 +
+      (eyeContactPercentage / 10) * 0.3 +
+      (positiveExpressions * 10) * 0.3 +
+      emotionalStability * 0.2
+    )
+  );
+  
+  return {
+    totalSamples,
+    faceDetectionRate,
+    eyeContactPercentage,
+    avgEngagementScore,
+    blinkRate,
+    headStability,
+    emotionalStability,
+    dominantExpressions,
+    confidenceScore
+  };
+}
+```
+
+AI Feedback Generation:
+```typescript
+const feedbackPrompt = `You are analyzing facial expressions from an interview.
+
+Statistics:
+- Samples: ${stats.totalSamples}
+- Face Detection: ${stats.faceDetectionRate.toFixed(1)}%
+- Eye Contact: ${stats.eyeContactPercentage.toFixed(1)}%
+- Engagement: ${stats.avgEngagementScore.toFixed(1)}/100
+- Confidence: ${stats.confidenceScore}/10
+- Emotional Stability: ${stats.emotionalStability.toFixed(1)}/10
+- Head Stability: ${stats.headStability.toFixed(1)}%
+- Blink Rate: ${stats.blinkRate.toFixed(1)}/min ${
+  stats.blinkRate > 20 ? '(high - possible nervousness)' :
+  stats.blinkRate < 10 ? '(low - good composure)' : '(normal)'
+}
+
+Dominant Expressions:
+${stats.dominantExpressions.map((exp, idx) => `${idx + 1}. ${exp}`).join('\n')}
+
+Provide in ${languageName}:
+1. Brief confidence assessment (2-3 sentences)
+2. Non-verbal communication feedback (2-3 sentences)
+3. One specific improvement suggestion (1-2 sentences)
+
+Be professional, constructive, and encouraging.`;
+```
+
+2.6 EXPLAIN CONCEPT - /api/interview/explain
+---------------------------------------------
+Method: POST
+Purpose: Provide detailed explanations of technical concepts
+
+Request Body:
+```typescript
+{
+  concept: string;           // Topic to explain
+  context?: string;          // Additional context
+  language?: string;
+}
+```
+
+Response:
+```typescript
+{
+  success: true,
+  explanation: string        // Detailed explanation
+}
+```
+
+Use Cases:
+- User asks "Can you explain React hooks?"
+- Provide examples and best practices
+- Help candidates learn during practice interviews
+
+================================================================================
+3. UTILITY ENDPOINTS
+================================================================================
+
+3.1 GET BUILT-IN TEMPLATES - /api/builtins
+-------------------------------------------
+Method: GET
+Purpose: Retrieve all built-in interview templates
+
+Response:
+```typescript
+{
+  success: true,
+  builtins: Array<{
+    id: string;
+    title: string;
+    type: string;
+    difficulty: string;
+    questions: string[];
+    cover: string;
+    description?: string;
+  }>
+}
+```
+
+Implementation:
+```typescript
+import builtins from '@/data/builtins.json';
+
+export async function GET() {
+  return NextResponse.json({
+    success: true,
+    builtins: builtins.default
+  });
+}
+```
+
+3.2 SEED DATABASE - /api/seed/builtins
+---------------------------------------
+Method: POST
+Purpose: Populate Firestore with built-in templates (admin only)
+
+Process:
+1. Read builtins.json
+2. Create Firestore documents
+3. Return count of seeded templates
+
+3.3 TEXT-TO-SPEECH - /api/tts
+------------------------------
+Method: POST
+Purpose: Generate audio from text using Google Cloud TTS (future)
+
+Request Body:
+```typescript
+{
+  text: string;
+  format?: string;           // "mp3" | "wav"
+  voice?: string;            // Voice name
+}
+```
+
+Response:
+```typescript
+{
+  success: true,
+  audio: string,             // Base64-encoded audio
+  contentType: string        // MIME type
+}
+```
+
+Current Status: Stub (returns browser TTS instructions)
+Future: Implement Google Cloud Text-to-Speech API
+
+================================================================================
+4. ERROR HANDLING
+================================================================================
+
+4.1 ERROR RESPONSE FORMAT
+--------------------------
+Standard Structure:
+```typescript
+{
+  success: false,
+  error: string,             // Human-readable error message
+  code?: string,             // Error code for programmatic handling
+  details?: any              // Additional error context
+}
+```
+
+HTTP Status Codes:
+- 400: Bad Request (invalid parameters)
+- 401: Unauthorized (no session/invalid token)
+- 403: Forbidden (insufficient permissions)
+- 404: Not Found (resource doesn't exist)
+- 429: Too Many Requests (rate limit exceeded)
+- 500: Internal Server Error (unexpected error)
+- 503: Service Unavailable (AI API down)
+
+4.2 RETRY STRATEGY
+------------------
+Exponential Backoff:
+```typescript
+async function retryWithBackoff<T>(
+  fn: () => Promise<T>,
+  maxRetries = 3,
+  baseDelay = 1000
+): Promise<T> {
+  for (let i = 0; i <= maxRetries; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (i === maxRetries) throw error;
+      
+      const delay = baseDelay * Math.pow(2, i);
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+  throw new Error('Max retries exceeded');
+}
+```
+
+Usage:
+```typescript
+const response = await retryWithBackoff(
+  () => model.generateContent(prompt),
+  3,
+  1000
+);
+```
+
+4.3 LOGGING
+-----------
+Server-Side Logging:
+```typescript
+console.error('[API Error]', {
+  endpoint: '/api/interview/respond',
+  userId,
+  interviewId,
+  error: error.message,
+  stack: error.stack,
+  timestamp: new Date().toISOString()
+});
+```
+
+Future: Send to logging service (CloudWatch, Datadog, Sentry)
+
+================================================================================
+5. TESTING
+================================================================================
+
+5.1 UNIT TESTS
+--------------
+```typescript
+// __tests__/api/interview/respond.test.ts
+import { POST } from '@/app/api/interview/respond/route';
+
+describe('/api/interview/respond', () => {
+  it('returns AI response for valid request', async () => {
+    const request = new Request('http://localhost:3000/api/interview/respond', {
+      method: 'POST',
+      body: JSON.stringify({
+        userId: 'test123',
+        interviewId: 'int456',
+        userMessage: 'I know React',
+        language: 'en-US'
+      })
+    });
+    
+    const response = await POST(request);
+    const data = await response.json();
+    
+    expect(data.success).toBe(true);
+    expect(data.response).toBeDefined();
+    expect(typeof data.response).toBe('string');
+  });
+  
+  it('returns 404 for invalid interviewId', async () => {
+    const request = new Request('http://localhost:3000/api/interview/respond', {
+      method: 'POST',
+      body: JSON.stringify({
+        userId: 'test123',
+        interviewId: 'invalid',
+        userMessage: 'test'
+      })
+    });
+    
+    const response = await POST(request);
+    expect(response.status).toBe(404);
+  });
+});
+```
+
+5.2 INTEGRATION TESTS
+----------------------
+Test full interview flow:
+1. POST /api/interview/start
+2. POST /api/interview/respond (multiple times)
+3. POST /api/interview/assess
+4. Verify Firestore documents created
+
+5.3 LOAD TESTING
+----------------
+Tool: k6, Artillery, JMeter
+
+Test Scenarios:
+- 100 concurrent interviews
+- 1000 requests/second to /respond
+- AI API rate limits
+- Database connection pool limits
+
+Example k6 script:
+```javascript
+import http from 'k6/http';
+import { check } from 'k6';
+
+export let options = {
+  stages: [
+    { duration: '1m', target: 100 },
+    { duration: '3m', target: 100 },
+    { duration: '1m', target: 0 },
+  ],
+};
+
+export default function () {
+  const payload = JSON.stringify({
+    userId: 'load-test',
+    interviewId: 'test-123',
+    userMessage: 'Test message',
+    language: 'en-US'
+  });
+  
+  const response = http.post('http://localhost:3000/api/interview/respond', payload, {
+    headers: { 'Content-Type': 'application/json' },
+  });
+  
+  check(response, {
+    'status is 200': (r) => r.status === 200,
+    'has response': (r) => r.json('response') !== undefined,
+  });
+}
+```
+
+================================================================================
+END OF API DOCUMENTATION
+================================================================================

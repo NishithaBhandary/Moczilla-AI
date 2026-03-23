@@ -1,0 +1,1593 @@
+================================================================================
+INTERVIEW SYSTEM - COMPLETE SPECIFICATION
+================================================================================
+Core Component: Agent.tsx (1306 lines)
+Architecture: Client-side interview orchestration with AI backend
+Features: Speech Recognition, TTS, Real-time Feedback, Expression Analysis
+AI Model: Google Gemini 2.0 Flash Exp
+
+================================================================================
+1. SYSTEM OVERVIEW
+================================================================================
+
+1.1 INTERVIEW FLOW
+------------------
+States: INACTIVE → CONNECTING → ACTIVE → FINISHED
+
+Interview Lifecycle:
+1. User lands on /interview/[id] page
+2. System loads interview details from Firestore
+3. User selects language and avatar
+4. User clicks "Start Interview" button
+5. System transitions to CONNECTING state
+6. Initialize speech recognition and TTS
+7. Call /api/interview/start to begin session
+8. AI generates greeting message
+9. Transition to ACTIVE state
+10. User speaks → Recognition → AI processes → TTS response
+11. Loop continues until interview complete
+12. User clicks "End Interview" or AI concludes
+13. Transition to FINISHED state
+14. Generate comprehensive feedback
+15. Redirect to /interview/[id]/feedback page
+
+1.2 CALL STATUS ENUM
+--------------------
+```typescript
+enum CallStatus {
+  INACTIVE = "INACTIVE",    // Not started, waiting for user action
+  CONNECTING = "CONNECTING", // Initializing, loading models
+  ACTIVE = "ACTIVE",        // Interview in progress
+  FINISHED = "FINISHED"     // Interview completed
+}
+```
+
+State Transitions:
+- INACTIVE → CONNECTING: User clicks start
+- CONNECTING → ACTIVE: Initialization complete, AI greets user
+- ACTIVE → FINISHED: User ends or AI concludes
+- FINISHED → INACTIVE: User starts new interview
+
+1.3 COMPONENT ARCHITECTURE
+---------------------------
+File: components/Agent.tsx
+Type: Client Component ("use client")
+Size: 1306 lines
+Complexity: High (state management, event handling, async operations)
+
+Key Responsibilities:
+- Interview state management
+- Speech recognition orchestration
+- Text-to-speech playback
+- AI communication (HTTP requests)
+- Message history tracking
+- Facial expression analysis coordination
+- Error handling and recovery
+- User interface updates
+
+1.4 PROPS INTERFACE
+-------------------
+```typescript
+interface AgentProps {
+  userName: string;        // Candidate's name (from user doc)
+  userId: string;          // Firebase user ID
+  interviewId: string;     // Current interview document ID
+  feedbackId?: string;     // Feedback document ID (if exists)
+  type: string;            // Interview type/position
+  questions?: string[];    // Predefined questions (optional)
+  autoStart?: boolean;     // Auto-start on mount (optional)
+}
+```
+
+Usage Example:
+```tsx
+<Agent
+  userName={user.name}
+  userId={user.uid}
+  interviewId={interview.id}
+  type={interview.type}
+  questions={interview.questions}
+  autoStart={false}
+/>
+```
+
+================================================================================
+2. STATE MANAGEMENT
+================================================================================
+
+2.1 REACT STATE VARIABLES
+--------------------------
+Core State:
+```typescript
+const [callStatus, setCallStatus] = useState<CallStatus>(CallStatus.INACTIVE);
+const [errorMessage, setErrorMessage] = useState<string | null>(null);
+const [messages, setMessages] = useState<SavedMessage[]>([]);
+const [isSpeaking, setIsSpeaking] = useState(false);
+const [recognitionActive, setRecognitionActive] = useState<boolean>(false);
+const [lastMessage, setLastMessage] = useState<string>("");
+```
+
+Language & Voice:
+```typescript
+const [selectedLanguage, setSelectedLanguage] = useState<string>("en-US");
+const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+const [selectedVoice, setSelectedVoice] = useState<string | null>(null);
+const [ttsRate, setTtsRate] = useState<number>(1.5);
+```
+
+Interview Context:
+```typescript
+const [activeInterviewId, setActiveInterviewId] = useState<string | null>(null);
+const [sessionAvatar, setSessionAvatar] = useState<string | null>(null);
+const [templateQuestions, setTemplateQuestions] = useState<string[] | undefined>(undefined);
+const [expressionData, setExpressionData] = useState<ExpressionData[] | null>(null);
+```
+
+Diagnostics:
+```typescript
+const [diagnosticLogs, setDiagnosticLogs] = useState<string[]>([]);
+```
+
+2.2 REF VARIABLES (PERSISTENT STATE)
+-------------------------------------
+Core Refs:
+```typescript
+const messagesRef = useRef<SavedMessage[]>([]);
+const recognitionRef = useRef<MaybeSpeechRecognition | null>(null);
+const audioRef = useRef<HTMLAudioElement | null>(null);
+const callStatusRef = useRef<CallStatus>(CallStatus.INACTIVE);
+```
+
+TTS Management:
+```typescript
+const ttsSpeakingRef = useRef<boolean>(false);
+const ttsTextRef = useRef<string>("");
+const ttsEnabledRef = useRef<boolean>(true);
+```
+
+Speech Recognition:
+```typescript
+const pendingUserSpeechRef = useRef<string>("");
+const userSpeechTimerRef = useRef<number | null>(null);
+const lastUserAnswerBufferRef = useRef<string>("");
+const lastUserAnswerTimestampRef = useRef<number | null>(null);
+```
+
+Interview Flow:
+```typescript
+const inQuestionFlowRef = useRef<boolean>(false);
+const awaitingAnswerResolveRef = useRef<((ans: string) => void) | null>(null);
+const greetedRef = useRef<boolean>(false);
+const interviewFinishedRef = useRef<boolean>(false);
+```
+
+Restart Mechanism:
+```typescript
+const restartTimerRef = useRef<number | null>(null);
+const restartAttemptsRef = useRef<number>(0);
+```
+
+Why Refs?
+- Avoid stale closures in event handlers
+- Persist values across re-renders
+- Access latest state in async callbacks
+- Prevent unnecessary effect re-runs
+
+2.3 MESSAGE STRUCTURE
+----------------------
+```typescript
+interface SavedMessage {
+  role: "user" | "system" | "assistant";
+  content: string;
+}
+```
+
+Role Descriptions:
+- "user": Candidate's spoken input (transcribed)
+- "assistant": AI's responses (to be spoken via TTS)
+- "system": Internal system messages (not typically used)
+
+Message Flow:
+1. User speaks → Recognition transcribes
+2. Add { role: "user", content: transcript } to messages
+3. Send to AI via /api/interview/respond
+4. AI returns response text
+5. Add { role: "assistant", content: response } to messages
+6. Play response via TTS
+7. Repeat until interview ends
+
+Storage:
+- messagesRef.current (real-time, always current)
+- messages state (UI display, may lag slightly)
+- Firestore transcript field (persisted at end)
+
+================================================================================
+3. SPEECH RECOGNITION SYSTEM
+================================================================================
+
+3.1 INITIALIZATION
+------------------
+```typescript
+useEffect(() => {
+  if (typeof window === "undefined") return;
+  
+  const SpeechRecognition = 
+    window.SpeechRecognition || window.webkitSpeechRecognition;
+  
+  if (!SpeechRecognition) {
+    setErrorMessage("Speech recognition not supported in this browser");
+    return;
+  }
+  
+  const recognition = new SpeechRecognition();
+  recognition.continuous = true;      // Keep listening
+  recognition.interimResults = true;  // Get partial results
+  recognition.lang = selectedLanguage; // Set language
+  
+  // Event handlers (see below)
+  recognition.onstart = handleRecognitionStart;
+  recognition.onend = handleRecognitionEnd;
+  recognition.onerror = handleRecognitionError;
+  recognition.onresult = handleRecognitionResult;
+  
+  recognitionRef.current = recognition;
+  
+  return () => {
+    try { recognition.stop(); } catch {}
+  };
+}, [selectedLanguage]);
+```
+
+Configuration Properties:
+- continuous: true → Keep listening after each phrase
+- interimResults: true → Receive partial transcripts
+- lang: selectedLanguage → Language for recognition
+
+3.2 EVENT HANDLERS
+------------------
+onstart:
+```typescript
+const handleRecognitionStart = () => {
+  pushLog('Recognition started');
+  setRecognitionActive(true);
+};
+```
+
+onend:
+```typescript
+const handleRecognitionEnd = () => {
+  pushLog('Recognition ended');
+  setRecognitionActive(false);
+  
+  // Auto-restart if interview still active
+  if (callStatusRef.current === CallStatus.ACTIVE && !ttsSpeakingRef.current) {
+    setTimeout(() => {
+      try {
+        recognitionRef.current?.start?.();
+      } catch (e) {
+        pushLog(`Failed to restart recognition: ${e}`);
+      }
+    }, 100);
+  }
+};
+```
+
+onerror:
+```typescript
+const handleRecognitionError = (event: Event) => {
+  const error = (event as any).error;
+  pushLog(`Recognition error: ${error}`);
+  
+  if (error === "no-speech") {
+    // Ignore, user just paused
+  } else if (error === "audio-capture") {
+    setErrorMessage("Microphone not accessible");
+  } else if (error === "not-allowed") {
+    setErrorMessage("Microphone permission denied");
+  } else if (error === "language-not-supported") {
+    setErrorMessage(`${selectedLanguage} not supported by browser`);
+  } else {
+    setErrorMessage(`Recognition error: ${error}`);
+  }
+};
+```
+
+onresult:
+```typescript
+const handleRecognitionResult = (event: Event) => {
+  const results = (event as any).results;
+  let interimTranscript = '';
+  let finalTranscript = '';
+  
+  for (let i = event.resultIndex; i < results.length; i++) {
+    const transcript = results[i][0].transcript;
+    if (results[i].isFinal) {
+      finalTranscript += transcript + ' ';
+    } else {
+      interimTranscript += transcript;
+    }
+  }
+  
+  // Update UI with interim results
+  if (interimTranscript) {
+    setLastMessage(interimTranscript);
+  }
+  
+  // Process final transcript
+  if (finalTranscript) {
+    const cleanTranscript = finalTranscript.trim();
+    if (cleanTranscript.length > 0) {
+      handleUserSpeech(cleanTranscript);
+    }
+  }
+};
+```
+
+3.3 SPEECH PROCESSING
+----------------------
+Function: handleUserSpeech(transcript: string)
+
+Purpose:
+- Filter out AI's own speech (echoed back by microphone)
+- Debounce rapid speech segments
+- Accumulate multi-part answers
+- Trigger AI response when user finishes speaking
+
+Implementation:
+```typescript
+const handleUserSpeech = useCallback((transcript: string) => {
+  const cleanTranscript = transcript.trim().toLowerCase();
+  
+  // Ignore if it matches recent TTS output (self-echo)
+  if (ttsTextRef.current && cleanTranscript.includes(ttsTextRef.current)) {
+    pushLog('Ignoring self-echo from TTS');
+    return;
+  }
+  
+  // Ignore very short utterances (noise)
+  if (cleanTranscript.length < 3) {
+    return;
+  }
+  
+  // Add to pending buffer
+  pendingUserSpeechRef.current += ' ' + transcript;
+  lastUserAnswerTimestampRef.current = Date.now();
+  
+  // Clear existing timer
+  if (userSpeechTimerRef.current) {
+    window.clearTimeout(userSpeechTimerRef.current);
+  }
+  
+  // Set new timer: if no more speech for 2 seconds, process accumulated text
+  userSpeechTimerRef.current = window.setTimeout(() => {
+    const fullTranscript = pendingUserSpeechRef.current.trim();
+    if (fullTranscript.length > 0) {
+      processUserMessage(fullTranscript);
+      pendingUserSpeechRef.current = '';
+    }
+  }, 2000); // 2 second silence threshold
+}, [pushLog]);
+```
+
+Debouncing Strategy:
+- Accumulate speech segments in pendingUserSpeechRef
+- Start 2-second timer on each new segment
+- Reset timer if more speech detected
+- Process accumulated text after 2 seconds of silence
+
+Benefits:
+- Handles multi-sentence answers
+- Avoids interrupting user mid-thought
+- Filters out brief pauses and "um"s
+- Reduces API calls (efficiency)
+
+3.4 SAFE START/STOP MECHANISM
+------------------------------
+safeStartRecognition():
+```typescript
+const safeStartRecognition = useCallback(() => {
+  try {
+    if (!recognitionRef.current) return;
+    if (callStatusRef.current !== CallStatus.ACTIVE) return;
+    if (ttsSpeakingRef.current) {
+      pushLog('Deferring start: TTS is speaking');
+      return;
+    }
+    recognitionRef.current.start?.();
+    pushLog('Recognition started successfully');
+  } catch (e) {
+    pushLog(`Start recognition error: ${String(e)}`);
+  }
+}, [pushLog]);
+```
+
+Why Safe Start?
+- Prevent "already started" errors
+- Don't start during TTS playback (avoid echo)
+- Check interview is still active
+- Log all attempts for debugging
+
+safeStopRecognition():
+```typescript
+const safeStopRecognition = useCallback(() => {
+  try {
+    recognitionRef.current?.stop?.();
+    pushLog('Recognition stopped');
+  } catch (e) {
+    pushLog(`Stop recognition error: ${String(e)}`);
+  }
+}, [pushLog]);
+```
+
+================================================================================
+4. TEXT-TO-SPEECH SYSTEM
+================================================================================
+
+4.1 TTS IMPLEMENTATION
+----------------------
+Function: playTTS(text: string)
+
+Process:
+1. Sanitize text (remove markdown, special chars)
+2. Stop speech recognition to avoid echo
+3. Set ttsSpeakingRef.current = true
+4. Create SpeechSynthesisUtterance
+5. Configure voice, language, rate
+6. Speak using browser speechSynthesis
+7. Wait for utterance to finish
+8. Set ttsSpeakingRef.current = false
+9. Restart speech recognition
+10. (Background) Request server TTS for higher quality
+
+Code:
+```typescript
+const playTTS = useCallback(async (text: string) => {
+  if (!ttsEnabledRef.current) return;
+  const sanitized = sanitizeForSpeech(text);
+  
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      const synth = window.speechSynthesis;
+      const utter = new SpeechSynthesisUtterance(sanitized);
+      
+      utter.lang = selectedLanguage;
+      utter.rate = ttsRate;
+      
+      // Select voice
+      if (selectedVoice) {
+        const v = availableVoices.find(vv => vv.name === selectedVoice);
+        if (v) utter.voice = v;
+      } else {
+        const langCode = selectedLanguage.split('-')[0];
+        const matchingVoice = availableVoices.find(v => 
+          v.lang.startsWith(selectedLanguage) || v.lang.startsWith(langCode)
+        );
+        if (matchingVoice) utter.voice = matchingVoice;
+      }
+      
+      // Stop recognition during speech
+      ttsSpeakingRef.current = true;
+      setIsSpeaking(true);
+      try { recognitionRef.current?.stop?.(); } catch {}
+      
+      // Mark current TTS text
+      ttsTextRef.current = sanitized.trim().toLowerCase();
+      
+      // Speak and wait
+      await new Promise<void>((resolve) => {
+        utter.onstart = () => {
+          ttsSpeakingRef.current = true;
+          setIsSpeaking(true);
+        };
+        utter.onend = () => {
+          ttsSpeakingRef.current = false;
+          setIsSpeaking(false);
+          resolve();
+        };
+        utter.onerror = () => {
+          ttsSpeakingRef.current = false;
+          setIsSpeaking(false);
+          resolve();
+        };
+        
+        synth.speak(utter);
+      });
+      
+      // Restart recognition
+      pushLog('TTS finished; restarting recognition');
+      safeStartRecognition();
+    }
+  } catch (error) {
+    console.warn('TTS error:', error);
+  }
+  
+  // Background server TTS (higher quality, optional)
+  try {
+    const resp = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ 
+        text: sanitized, 
+        format: 'mp3', 
+        voice: selectedVoice 
+      })
+    });
+    
+    if (resp.ok) {
+      const { audio, contentType } = await resp.json();
+      // Decode base64 audio
+      const binary = atob(audio);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: contentType });
+      const url = URL.createObjectURL(blob);
+      
+      // Play via audio element (optional, for higher quality)
+      if (audioRef.current) {
+        audioRef.current.src = url;
+        audioRef.current.playbackRate = ttsRate;
+        audioRef.current.play();
+      }
+    }
+  } catch (error) {
+    // Ignore server TTS failures (browser TTS already worked)
+  }
+}, [
+  selectedLanguage, 
+  ttsRate, 
+  selectedVoice, 
+  availableVoices, 
+  pushLog, 
+  safeStartRecognition, 
+  sanitizeForSpeech
+]);
+```
+
+4.2 TEXT SANITIZATION
+----------------------
+Function: sanitizeForSpeech(text: string)
+
+Purpose: Clean text before TTS to avoid reading formatting characters
+
+Process:
+```typescript
+const sanitizeForSpeech = useCallback((s: string) => {
+  if (!s) return '';
+  try {
+    let out = String(s);
+    out = out.replace(/\*/g, '');           // Remove asterisks (markdown bold/italic)
+    out = out.replace(/[`_~]/g, '');        // Remove backticks, underscores, tildes
+    out = out.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'); // Extract link text
+    out = out.replace(/\s+/g, ' ');         // Collapse whitespace
+    return out.trim();
+  } catch {
+    return s;
+  }
+}, []);
+```
+
+Examples:
+- Input: "**Bold text** and `code`"
+- Output: "Bold text and code"
+
+- Input: "Check [this link](https://example.com)"
+- Output: "Check this link"
+
+- Input: "Multiple    spaces   \n  newlines"
+- Output: "Multiple spaces newlines"
+
+4.3 VOICE LOADING
+------------------
+```typescript
+useEffect(() => {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  
+  const loadVoices = () => {
+    const voices = window.speechSynthesis.getVoices();
+    setAvailableVoices(voices);
+    
+    // Auto-select best voice for language
+    const langCode = selectedLanguage.split("-")[0];
+    const langVoices = voices.filter(v => 
+      v.lang.startsWith(selectedLanguage) || v.lang.startsWith(langCode)
+    );
+    
+    if (langVoices.length > 0) {
+      // Prefer premium voices (Google, Enhanced, Premium)
+      const premium = langVoices.find(v => 
+        v.name.includes("Premium") || 
+        v.name.includes("Enhanced") ||
+        v.name.includes("Google")
+      );
+      setSelectedVoice(premium?.name || langVoices[0].name);
+    }
+  };
+  
+  loadVoices();
+  window.speechSynthesis.onvoiceschanged = loadVoices;
+}, [selectedLanguage]);
+```
+
+Timing:
+- Initial load on component mount
+- Re-load when language changes
+- Re-load on voiceschanged event (async browser loading)
+
+Voice Priority:
+1. Google voices (best quality)
+2. Premium/Enhanced voices
+3. First available voice for language
+4. Default system voice (fallback)
+
+4.4 TTS RATE CONTROL
+--------------------
+State:
+```typescript
+const [ttsRate, setTtsRate] = useState<number>(1.5);
+```
+
+Persistence:
+```typescript
+useEffect(() => {
+  try {
+    const saved = window.localStorage.getItem('ttsRate');
+    if (saved) {
+      const n = Number(saved);
+      if (!Number.isNaN(n) && n > 0) setTtsRate(n);
+    }
+  } catch {}
+}, []);
+
+useEffect(() => {
+  try {
+    window.localStorage.setItem('ttsRate', String(ttsRate));
+  } catch {}
+}, [ttsRate]);
+```
+
+UI Control (Future):
+```tsx
+<input
+  type="range"
+  min="0.5"
+  max="2.0"
+  step="0.1"
+  value={ttsRate}
+  onChange={(e) => setTtsRate(Number(e.target.value))}
+/>
+<span>{ttsRate}x</span>
+```
+
+Recommended Rates:
+- 0.5x: Very slow (accessibility)
+- 1.0x: Normal speech
+- 1.5x: Fast but clear (default)
+- 2.0x: Very fast (advanced users)
+
+================================================================================
+5. AI INTEGRATION
+================================================================================
+
+5.1 API ENDPOINTS
+-----------------
+1. /api/interview/start
+   - Purpose: Initialize interview session
+   - Method: POST
+   - Body: { userId, interviewId, type, questions, language }
+   - Response: { success, greeting }
+
+2. /api/interview/respond
+   - Purpose: Get AI response to user message
+   - Method: POST
+   - Body: { userId, interviewId, userMessage, language }
+   - Response: { success, response }
+
+3. /api/interview/assess
+   - Purpose: Generate final assessment
+   - Method: POST
+   - Body: { userId, interviewId, transcript, language }
+   - Response: { success, assessment }
+
+4. /api/interview/generate-questions
+   - Purpose: Generate custom questions
+   - Method: POST
+   - Body: { type, difficulty, count, language }
+   - Response: { success, questions }
+
+5. /api/interview/analyze-expressions
+   - Purpose: Analyze facial expressions
+   - Method: POST
+   - Body: { expressionData, language }
+   - Response: { success, feedback }
+
+5.2 START INTERVIEW
+--------------------
+Function: handleStartInterview()
+
+Process:
+1. Validate interviewId exists
+2. Set callStatus to CONNECTING
+3. Call /api/interview/start with interview details
+4. Receive greeting from AI
+5. Add greeting to messages
+6. Play greeting via TTS
+7. Set callStatus to ACTIVE
+8. Start speech recognition
+9. Mark greetedRef.current = true
+
+Code:
+```typescript
+const handleStartInterview = useCallback(async () => {
+  if (!interviewId) {
+    setErrorMessage("Interview ID missing");
+    return;
+  }
+  
+  try {
+    setCallStatus(CallStatus.CONNECTING);
+    callStatusRef.current = CallStatus.CONNECTING;
+    setErrorMessage(null);
+    greetedRef.current = false;
+    
+    pushLog('Starting interview...');
+    
+    const response = await fetch('/api/interview/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId,
+        interviewId,
+        type,
+        questions: templateQuestions,
+        language: selectedLanguage
+      })
+    });
+    
+    if (!response.ok) {
+      throw new Error(`Start failed: ${response.status}`);
+    }
+    
+    const data = await response.json();
+    
+    if (data.success && data.greeting) {
+      // Add greeting to messages
+      const greetingMsg: SavedMessage = {
+        role: "assistant",
+        content: data.greeting
+      };
+      messagesRef.current = [greetingMsg];
+      setMessages([greetingMsg]);
+      
+      // Play greeting
+      await playTTS(data.greeting);
+      
+      // Mark as greeted
+      greetedRef.current = true;
+      
+      // Activate interview
+      setCallStatus(CallStatus.ACTIVE);
+      callStatusRef.current = CallStatus.ACTIVE;
+      setActiveInterviewId(interviewId);
+      
+      // Start recognition
+      pushLog('Interview active, starting recognition');
+      safeStartRecognition();
+    } else {
+      throw new Error('No greeting received');
+    }
+  } catch (error) {
+    console.error('Start interview error:', error);
+    setErrorMessage('Failed to start interview. Please try again.');
+    setCallStatus(CallStatus.INACTIVE);
+    callStatusRef.current = CallStatus.INACTIVE;
+  }
+}, [
+  interviewId,
+  userId,
+  type,
+  templateQuestions,
+  selectedLanguage,
+  pushLog,
+  playTTS,
+  safeStartRecognition
+]);
+```
+
+5.3 SEND MESSAGE TO AI
+-----------------------
+Function: sendMessagesToServer()
+
+Purpose: Send accumulated messages to AI and get response
+
+Process:
+1. Check messages array not empty
+2. Extract last user message
+3. Call /api/interview/respond
+4. Receive AI response
+5. Add response to messages
+6. Play response via TTS
+7. Continue recognition
+
+Code:
+```typescript
+const sendMessagesToServer = useCallback(async () => {
+  const len = messagesRef.current.length;
+  if (len === 0) {
+    pushLog('No messages to send');
+    return;
+  }
+  
+  // Find last user message
+  let lastUserMessage = '';
+  for (let i = len - 1; i >= 0; i--) {
+    if (messagesRef.current[i].role === 'user') {
+      lastUserMessage = messagesRef.current[i].content;
+      break;
+    }
+  }
+  
+  if (!lastUserMessage) {
+    pushLog('No user message found');
+    return;
+  }
+  
+  try {
+    pushLog(`Sending message to AI: "${lastUserMessage.slice(0, 50)}..."`);
+    
+    const response = await fetch('/api/interview/respond', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId,
+        interviewId,
+        userMessage: lastUserMessage,
+        language: selectedLanguage
+      })
+    });
+    
+    if (!response.ok) {
+      throw new Error(`AI response failed: ${response.status}`);
+    }
+    
+    const data = await response.json();
+    
+    if (data.success && data.response) {
+      // Add AI response to messages
+      const aiMsg: SavedMessage = {
+        role: "assistant",
+        content: data.response
+      };
+      messagesRef.current.push(aiMsg);
+      setMessages([...messagesRef.current]);
+      
+      // Play response
+      await playTTS(data.response);
+      
+      pushLog('AI response played successfully');
+    } else {
+      throw new Error('No response from AI');
+    }
+  } catch (error) {
+    console.error('Send message error:', error);
+    pushLog(`Error: ${String(error)}`);
+    
+    // Continue interview despite error
+    const errorMsg: SavedMessage = {
+      role: "assistant",
+      content: "I apologize, but I'm having trouble processing that. Could you please repeat?"
+    };
+    messagesRef.current.push(errorMsg);
+    setMessages([...messagesRef.current]);
+    await playTTS(errorMsg.content);
+  }
+}, [userId, interviewId, selectedLanguage, pushLog, playTTS]);
+```
+
+5.4 PROCESS USER MESSAGE
+-------------------------
+Function: processUserMessage(transcript: string)
+
+Purpose: Add user's speech to messages and trigger AI response
+
+Process:
+1. Trim and validate transcript
+2. Create user message object
+3. Add to messagesRef and state
+4. Call sendMessagesToServer() to get AI response
+
+Code:
+```typescript
+const processUserMessage = useCallback((transcript: string) => {
+  const cleanTranscript = transcript.trim();
+  if (cleanTranscript.length === 0) return;
+  
+  pushLog(`User said: "${cleanTranscript}"`);
+  
+  // Add user message
+  const userMsg: SavedMessage = {
+    role: "user",
+    content: cleanTranscript
+  };
+  messagesRef.current.push(userMsg);
+  setMessages([...messagesRef.current]);
+  
+  // Get AI response
+  sendMessagesToServer();
+}, [pushLog, sendMessagesToServer]);
+```
+
+Flow Diagram:
+```
+User speaks
+    ↓
+Recognition captures audio
+    ↓
+Transcription generated
+    ↓
+handleUserSpeech() - debounce & filter
+    ↓
+processUserMessage() - add to messages
+    ↓
+sendMessagesToServer() - call AI API
+    ↓
+AI generates response
+    ↓
+Add assistant message to messages
+    ↓
+playTTS() - speak response
+    ↓
+User listens
+    ↓
+User responds (loop continues)
+```
+
+================================================================================
+6. END INTERVIEW & FEEDBACK GENERATION
+================================================================================
+
+6.1 END INTERVIEW FLOW
+-----------------------
+Trigger: User clicks "End Interview" button
+
+Function: handleEndInterview()
+
+Process:
+1. Set callStatus to FINISHED
+2. Stop speech recognition
+3. Cancel any pending TTS
+4. Disable TTS (ttsEnabledRef.current = false)
+5. Mark interviewFinishedRef.current = true
+6. Store transcript in Firestore (optional)
+7. Call handleGenerateFeedback()
+
+Code:
+```typescript
+const handleEndInterview = useCallback(async () => {
+  pushLog('Ending interview...');
+  
+  // Update status
+  setCallStatus(CallStatus.FINISHED);
+  callStatusRef.current = CallStatus.FINISHED;
+  interviewFinishedRef.current = true;
+  ttsEnabledRef.current = false;
+  
+  // Stop recognition
+  try {
+    recognitionRef.current?.stop?.();
+  } catch (error) {
+    pushLog(`Stop recognition error: ${String(error)}`);
+  }
+  
+  // Cancel TTS
+  try {
+    window.speechSynthesis?.cancel();
+  } catch {}
+  
+  // Stop audio
+  try {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.src = '';
+    }
+  } catch {}
+  
+  // Generate feedback
+  await handleGenerateFeedback();
+}, [pushLog]);
+```
+
+6.2 FEEDBACK GENERATION
+------------------------
+Function: handleGenerateFeedback()
+
+Process:
+1. Collect expression data from FaceAnalysis component
+2. Call /api/interview/analyze-expressions (if data available)
+3. Call /api/interview/assess with full transcript
+4. Combine verbal + expression feedback
+5. Create feedback document in Firestore
+6. Redirect to /interview/[id]/feedback page
+
+Code:
+```typescript
+const handleGenerateFeedback = useCallback(async () => {
+  pushLog('Generating feedback...');
+  
+  try {
+    let expressionFeedback = null;
+    
+    // Analyze expressions if available
+    if (expressionData && expressionData.length > 0) {
+      pushLog(`Analyzing ${expressionData.length} expression samples`);
+      
+      const resp = await fetch('/api/interview/analyze-expressions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          expressionData,
+          language: selectedLanguage 
+        })
+      });
+      
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.success) {
+          expressionFeedback = data.feedback;
+          pushLog('Expression analysis complete');
+        }
+      }
+    }
+    
+    // Generate overall feedback
+    pushLog('Calling createFeedback...');
+    const { success, feedbackId: newFeedbackId } = await createFeedback({
+      interviewId: interviewId!,
+      userId: userId!,
+      transcript: messagesRef.current,
+      feedbackId,
+      expressionFeedback,
+      language: selectedLanguage
+    });
+    
+    if (success && newFeedbackId) {
+      pushLog('Feedback created successfully');
+      router.push(`/interview/${interviewId}/feedback`);
+    } else {
+      throw new Error('Failed to create feedback');
+    }
+  } catch (error) {
+    console.error('Generate feedback error:', error);
+    setErrorMessage('Failed to generate feedback. Please try again.');
+  }
+}, [
+  expressionData,
+  selectedLanguage,
+  interviewId,
+  userId,
+  feedbackId,
+  pushLog,
+  router
+]);
+```
+
+6.3 FEEDBACK DOCUMENT CREATION
+-------------------------------
+Server Action: createFeedback()
+File: lib/actions/general.action.ts
+
+Process:
+1. Validate input parameters
+2. Call /api/interview/assess to get AI assessment
+3. Parse AI response (scores, strengths, improvements)
+4. Structure feedback data
+5. Create or update feedback document in Firestore
+6. Return feedbackId
+
+Feedback Document Structure:
+```typescript
+{
+  id: string,                    // Auto-generated
+  interviewId: string,           // Reference to interview
+  userId: string,                // Candidate's user ID
+  createdAt: Timestamp,          // Generation timestamp
+  
+  // Transcript
+  transcript: SavedMessage[],    // Full conversation history
+  
+  // Scores (0-10 scale)
+  technicalScore: number,        // Technical knowledge
+  communicationScore: number,    // Communication skills
+  problemSolvingScore: number,   // Problem solving ability
+  overallScore: number,          // Overall performance
+  
+  // Detailed Feedback
+  strengths: string[],           // List of strengths (3-5)
+  improvements: string[],        // Areas for improvement (3-5)
+  detailedFeedback: string,      // Comprehensive AI feedback
+  
+  // Expression Analysis (optional)
+  expressionFeedback?: {
+    confidenceScore: number,     // 0-10
+    eyeContactPercentage: number, // 0-100
+    emotionalStability: number,  // 0-10
+    dominantExpressions: string[], // Top 3 expressions
+    feedback: string,            // AI feedback on non-verbal
+    avgEngagementScore: number,  // 0-100
+    blinkRate: number,           // Blinks per minute
+    headStability: number        // 0-100
+  }
+}
+```
+
+================================================================================
+7. ERROR HANDLING & RECOVERY
+================================================================================
+
+7.1 ERROR CATEGORIES
+--------------------
+1. Microphone Errors
+   - Not accessible
+   - Permission denied
+   - In use by another app
+   - No device found
+
+2. Recognition Errors
+   - No speech detected
+   - Language not supported
+   - Network error (for cloud recognition)
+   - Aborted/interrupted
+
+3. TTS Errors
+   - Voice not available
+   - Text too long
+   - Synthesis failed
+
+4. API Errors
+   - Network failure
+   - Server error (5xx)
+   - Invalid response
+   - Timeout
+
+5. State Errors
+   - Invalid state transition
+   - Race conditions
+   - Memory leaks
+
+7.2 ERROR RECOVERY STRATEGIES
+------------------------------
+Graceful Degradation:
+```typescript
+// If TTS fails, continue interview without speech output
+if (ttsError) {
+  console.warn('TTS unavailable, continuing with text only');
+  // Display text in chat
+}
+
+// If recognition fails, provide text input alternative
+if (recognitionError) {
+  console.warn('Recognition unavailable');
+  // Show text input field
+}
+```
+
+Retry Mechanism:
+```typescript
+const safeFetch = async (url: string, options: RequestInit, retries = 1) => {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const response = await fetch(url, options);
+      if (response.ok) return response;
+      if (response.status >= 500 && attempt < retries) {
+        // Retry on server errors
+        await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
+        continue;
+      }
+      return response;
+    } catch (error) {
+      if (attempt < retries) {
+        await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
+        continue;
+      }
+      throw error;
+    }
+  }
+};
+```
+
+Auto-Restart Recognition:
+```typescript
+recognition.onend = () => {
+  if (callStatusRef.current === CallStatus.ACTIVE && !ttsSpeakingRef.current) {
+    // Auto-restart after 100ms
+    setTimeout(() => {
+      try {
+        recognitionRef.current?.start?.();
+      } catch (error) {
+        // If restart fails, try again after longer delay
+        setTimeout(() => {
+          try {
+            recognitionRef.current?.start?.();
+          } catch (finalError) {
+            console.error('Failed to restart recognition:', finalError);
+            setErrorMessage('Speech recognition stopped. Please refresh the page.');
+          }
+        }, 1000);
+      }
+    }, 100);
+  }
+};
+```
+
+7.3 DIAGNOSTIC LOGGING
+-----------------------
+Purpose: Help debug issues in production
+
+Implementation:
+```typescript
+const [diagnosticLogs, setDiagnosticLogs] = useState<string[]>([]);
+
+const pushLog = useCallback((msg: string) => {
+  const ts = new Date().toLocaleTimeString();
+  setDiagnosticLogs((prev) => [
+    `${ts} ${msg}`,
+    ...prev.slice(0, 19) // Keep last 20 logs
+  ]);
+}, []);
+```
+
+Key Logged Events:
+- Recognition start/stop
+- TTS start/finish
+- API calls (start, respond, assess)
+- Error occurrences
+- State transitions
+- User actions
+
+Display (Development Only):
+```tsx
+{process.env.NODE_ENV === 'development' && (
+  <div className="mt-4 p-4 bg-gray-900 rounded text-xs">
+    <h3 className="font-bold mb-2">Diagnostic Logs</h3>
+    {diagnosticLogs.map((log, idx) => (
+      <div key={idx} className="text-gray-400">{log}</div>
+    ))}
+  </div>
+)}
+```
+
+================================================================================
+8. UI COMPONENTS & LAYOUT
+================================================================================
+
+8.1 INTERVIEW PAGE LAYOUT
+--------------------------
+File: app/(root)/interview/[id]/page.tsx
+
+Layout Structure:
+```
+┌─────────────────────────────────────────┐
+│           Header (Navigation)            │
+├─────────────────────────┬───────────────┤
+│                         │               │
+│   AI Interviewer        │   Candidate   │
+│   (Avatar/Animation)    │   (Video)     │
+│                         │               │
+├─────────────────────────┴───────────────┤
+│         Language Selector                │
+├─────────────────────────────────────────┤
+│         Start/End Button                 │
+├─────────────────────────────────────────┤
+│      Message History (Transcript)        │
+├─────────────────────────────────────────┤
+│      Status Indicators (Optional)        │
+└─────────────────────────────────────────┘
+```
+
+8.2 AGENT COMPONENT RENDERING
+------------------------------
+```tsx
+return (
+  <div className="flex flex-col items-center gap-6 p-6">
+    {/* Avatar Section */}
+    <div className="grid grid-cols-2 gap-8 w-full max-w-4xl">
+      {/* AI Interviewer */}
+      <div className="flex flex-col items-center gap-4">
+        <div className="relative w-64 h-64 rounded-full overflow-hidden bg-dark-300">
+          <Image
+            src="/avatars/interviewer.png"
+            alt="AI Interviewer"
+            fill
+            className="object-cover"
+          />
+        </div>
+        <h3 className="text-xl font-semibold">AI Interviewer</h3>
+      </div>
+      
+      {/* Candidate */}
+      <div className="flex flex-col items-center gap-4">
+        {callStatus === CallStatus.ACTIVE ? (
+          <FaceAnalysis
+            isActive={true}
+            onDataCollected={setExpressionData}
+          />
+        ) : (
+          <div className="relative w-64 h-64 rounded-full overflow-hidden bg-dark-300">
+            <Image
+              src={sessionAvatar || "/avatars/default.png"}
+              alt={userName}
+              fill
+              className="object-cover"
+            />
+          </div>
+        )}
+        <h3 className="text-xl font-semibold">{userName}</h3>
+      </div>
+    </div>
+    
+    {/* Language Selector */}
+    {callStatus === CallStatus.INACTIVE && (
+      <div className="flex flex-col gap-2 items-center">
+        <label className="text-sm font-medium">Select Language</label>
+        <select
+          value={selectedLanguage}
+          onChange={(e) => setSelectedLanguage(e.target.value)}
+          className="px-4 py-2 bg-dark-300 rounded-lg"
+        >
+          {SUPPORTED_LANGUAGES.map((lang) => (
+            <option key={lang.code} value={lang.code}>
+              {lang.flag} {lang.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    )}
+    
+    {/* Control Buttons */}
+    <div className="flex gap-4">
+      {callStatus === CallStatus.INACTIVE && (
+        <Button onClick={handleStartInterview}>
+          Start Interview
+        </Button>
+      )}
+      {callStatus === CallStatus.ACTIVE && (
+        <Button onClick={handleEndInterview} variant="destructive">
+          End Interview
+        </Button>
+      )}
+    </div>
+    
+    {/* Status Indicators */}
+    <div className="flex gap-4 items-center">
+      {isSpeaking && (
+        <div className="flex items-center gap-2">
+          <span className="w-3 h-3 bg-green-500 rounded-full animate-pulse" />
+          <span className="text-sm">AI Speaking...</span>
+        </div>
+      )}
+      {recognitionActive && !isSpeaking && (
+        <div className="flex items-center gap-2">
+          <span className="w-3 h-3 bg-blue-500 rounded-full animate-pulse" />
+          <span className="text-sm">Listening...</span>
+        </div>
+      )}
+    </div>
+    
+    {/* Message History */}
+    <div className="w-full max-w-4xl">
+      <h3 className="text-lg font-semibold mb-4">Transcript</h3>
+      <div className="flex flex-col gap-3 max-h-96 overflow-y-auto">
+        {messages.map((msg, idx) => (
+          <div
+            key={idx}
+            className={cn(
+              "p-4 rounded-lg",
+              msg.role === "user" 
+                ? "bg-primary-500 ml-auto max-w-md" 
+                : "bg-dark-300 mr-auto max-w-md"
+            )}
+          >
+            <p className="text-sm font-medium mb-1">
+              {msg.role === "user" ? userName : "AI Interviewer"}
+            </p>
+            <p>{msg.content}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+    
+    {/* Error Message */}
+    {errorMessage && (
+      <div className="w-full max-w-4xl p-4 bg-red-500/20 border border-red-500 rounded-lg">
+        <p className="text-red-500">{errorMessage}</p>
+      </div>
+    )}
+  </div>
+);
+```
+
+================================================================================
+9. PERFORMANCE OPTIMIZATION
+================================================================================
+
+9.1 MEMORY MANAGEMENT
+----------------------
+Issue: Long interviews accumulate many messages
+
+Solution: Limit message history sent to AI
+```typescript
+const getRecentMessages = (messages: SavedMessage[], limit = 20) => {
+  return messages.slice(-limit);
+};
+
+// In sendMessagesToServer:
+const recentMessages = getRecentMessages(messagesRef.current);
+// Send only recent messages to AI
+```
+
+9.2 DEBOUNCING
+--------------
+Issue: User speaks continuously, triggering many API calls
+
+Solution: Accumulate speech and process after silence
+```typescript
+// 2-second silence threshold
+const SILENCE_THRESHOLD = 2000;
+
+// In handleUserSpeech:
+if (userSpeechTimerRef.current) {
+  window.clearTimeout(userSpeechTimerRef.current);
+}
+
+userSpeechTimerRef.current = window.setTimeout(() => {
+  processUserMessage(pendingUserSpeechRef.current);
+  pendingUserSpeechRef.current = '';
+}, SILENCE_THRESHOLD);
+```
+
+9.3 LAZY LOADING
+----------------
+Issue: Large components slow initial load
+
+Solution: Code splitting and lazy imports
+```typescript
+import dynamic from 'next/dynamic';
+
+const FaceAnalysis = dynamic(() => import('./FaceAnalysis'), {
+  ssr: false,
+  loading: () => <div>Loading face analysis...</div>
+});
+```
+
+9.4 MEMOIZATION
+---------------
+Issue: Functions recreated on every render
+
+Solution: useCallback and useMemo
+```typescript
+const processUserMessage = useCallback((transcript: string) => {
+  // ...
+}, [dependencies]);
+
+const filteredMessages = useMemo(() => {
+  return messages.filter(m => m.role !== 'system');
+}, [messages]);
+```
+
+================================================================================
+10. TESTING STRATEGY
+================================================================================
+
+10.1 UNIT TESTS
+---------------
+Test File: components/__tests__/Agent.test.tsx
+
+Test Cases:
+1. Component renders without crashing
+2. Start button appears when inactive
+3. End button appears when active
+4. Language selector disabled during interview
+5. Messages display correctly
+6. Error messages show when errors occur
+7. TTS sanitization works correctly
+8. Speech debouncing functions properly
+
+Example:
+```typescript
+import { render, screen, fireEvent } from '@testing-library/react';
+import Agent from '../Agent';
+
+describe('Agent Component', () => {
+  it('renders start button when inactive', () => {
+    render(<Agent {...mockProps} />);
+    expect(screen.getByText('Start Interview')).toBeInTheDocument();
+  });
+  
+  it('sanitizes text correctly', () => {
+    const result = sanitizeForSpeech('**Bold** and `code`');
+    expect(result).toBe('Bold and code');
+  });
+});
+```
+
+10.2 INTEGRATION TESTS
+-----------------------
+Test Full Interview Flow:
+1. Start interview
+2. Mock speech recognition
+3. Send user messages
+4. Verify AI responses
+5. End interview
+6. Check feedback generation
+
+10.3 E2E TESTS
+--------------
+Tool: Playwright/Cypress
+
+Test Scenarios:
+1. Complete interview from start to finish
+2. Handle microphone permission denial
+3. Test language switching
+4. Test TTS playback
+5. Test expression analysis integration
+6. Test feedback page navigation
+
+Example (Playwright):
+```typescript
+test('complete interview flow', async ({ page }) => {
+  await page.goto('/interview/test-id');
+  await page.click('button:has-text("Start Interview")');
+  await page.waitForSelector('text=AI Speaking');
+  // ...test continued
+});
+```
+
+================================================================================
+11. FUTURE ENHANCEMENTS
+================================================================================
+
+11.1 PLANNED FEATURES
+----------------------
+1. Video Recording
+   - Record full interview session
+   - Save to cloud storage
+   - Playback with synchronized transcript
+
+2. Real-time Collaboration
+   - Multiple interviewers
+   - Live note-taking
+   - Panel interviews
+
+3. Custom AI Personas
+   - Different interviewer personalities
+   - Industry-specific interviewers
+   - Difficulty levels
+
+4. Advanced Analytics
+   - Speaking time distribution
+   - Response latency analysis
+   - Confidence trends over time
+   - Topic coverage heatmap
+
+5. Integration Features
+   - Calendar scheduling
+   - Email notifications
+   - Slack/Teams integration
+   - ATS system integration
+
+6. Accessibility Improvements
+   - Keyboard-only operation
+   - Screen reader support
+   - High contrast mode
+   - Subtitles/captions
+
+7. Mobile App
+   - Native iOS/Android apps
+   - Offline mode
+   - Push notifications
+   - Better camera handling
+
+================================================================================
+END OF INTERVIEW SYSTEM DOCUMENTATION
+================================================================================

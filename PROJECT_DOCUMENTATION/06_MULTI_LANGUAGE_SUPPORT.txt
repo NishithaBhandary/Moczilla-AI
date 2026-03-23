@@ -1,0 +1,805 @@
+================================================================================
+MULTI-LANGUAGE SUPPORT SYSTEM
+================================================================================
+Supported Languages: 12
+Implementation: Speech Recognition + Text-to-Speech + AI Prompts
+Architecture: Client-side language selection with server-side awareness
+Default Language: English (en-US)
+
+================================================================================
+1. SUPPORTED LANGUAGES OVERVIEW
+================================================================================
+
+1.1 COMPLETE LANGUAGE LIST
+---------------------------
+File: constants/index.ts
+Export: SUPPORTED_LANGUAGES
+
+Languages:
+1. English (US) - en-US
+2. Hindi (India) - hi-IN
+3. Spanish (Spain) - es-ES
+4. French (France) - fr-FR
+5. German (Germany) - de-DE
+6. Japanese (Japan) - ja-JP
+7. Korean (South Korea) - ko-KR
+8. Chinese (Mandarin, Simplified) - zh-CN
+9. Portuguese (Brazil) - pt-BR
+10. Russian (Russia) - ru-RU
+11. Arabic (Saudi Arabia) - ar-SA
+12. Italian (Italy) - it-IT
+
+Data Structure:
+```typescript
+export const SUPPORTED_LANGUAGES = [
+  { code: "en-US", name: "English (US)", flag: "🇺🇸" },
+  { code: "hi-IN", name: "Hindi (India)", flag: "🇮🇳" },
+  { code: "es-ES", name: "Spanish (Spain)", flag: "🇪🇸" },
+  { code: "fr-FR", name: "French (France)", flag: "🇫🇷" },
+  { code: "de-DE", name: "German (Germany)", flag: "🇩🇪" },
+  { code: "ja-JP", name: "Japanese (Japan)", flag: "🇯🇵" },
+  { code: "ko-KR", name: "Korean (South Korea)", flag: "🇰🇷" },
+  { code: "zh-CN", name: "Chinese (Mandarin)", flag: "🇨🇳" },
+  { code: "pt-BR", name: "Portuguese (Brazil)", flag: "🇧🇷" },
+  { code: "ru-RU", name: "Russian (Russia)", flag: "🇷🇺" },
+  { code: "ar-SA", name: "Arabic (Saudi Arabia)", flag: "🇸🇦" },
+  { code: "it-IT", name: "Italian (Italy)", flag: "🇮🇹" }
+] as const;
+```
+
+TypeScript Type:
+```typescript
+export type LanguageCode = typeof SUPPORTED_LANGUAGES[number]['code'];
+// Result: "en-US" | "hi-IN" | "es-ES" | ... (string literal union)
+```
+
+1.2 LANGUAGE CODE FORMAT
+------------------------
+Format: ISO 639-1 + ISO 3166-1
+Pattern: [language]-[country]
+Examples:
+- en-US: English language, United States variant
+- hi-IN: Hindi language, India variant
+- zh-CN: Chinese language, Mainland China (Simplified)
+
+Purpose:
+- Unambiguous language identification
+- Browser API compatibility
+- AI model language specification
+- TTS voice selection
+- Speech recognition configuration
+
+================================================================================
+2. LANGUAGE SELECTION INTERFACE
+================================================================================
+
+2.1 COMPONENT INTEGRATION
+--------------------------
+File: components/Agent.tsx
+Location: Above interview start button
+Component: Language dropdown selector
+
+State Management:
+```typescript
+const [selectedLanguage, setSelectedLanguage] = useState<string>("en-US");
+```
+
+Initial Value: "en-US" (English)
+Persistence: Session-scoped (resets on page reload)
+
+2.2 UI IMPLEMENTATION
+---------------------
+Dropdown Component:
+```tsx
+<div className="flex flex-col gap-2 items-center mb-4">
+  <label htmlFor="language-select" className="text-sm font-medium text-gray-300">
+    Select Interview Language
+  </label>
+  <select
+    id="language-select"
+    value={selectedLanguage}
+    onChange={(e) => setSelectedLanguage(e.target.value)}
+    className="px-4 py-2 bg-dark-300 border border-dark-200 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
+    disabled={callStatus !== CallStatus.INACTIVE}
+  >
+    {SUPPORTED_LANGUAGES.map((lang) => (
+      <option key={lang.code} value={lang.code}>
+        {lang.flag} {lang.name}
+      </option>
+    ))}
+  </select>
+</div>
+```
+
+Features:
+- Flag emoji for visual identification
+- Full language name display
+- Dropdown disabled during active interview
+- Changes take effect on next interview start
+- No persistence across page reloads
+
+Styling:
+- Dark theme consistent with app design
+- Focus ring for accessibility
+- Disabled state when interview active
+- Responsive width
+
+2.3 USER INTERACTION FLOW
+--------------------------
+1. User lands on interview page
+2. Default language: English (en-US)
+3. User clicks dropdown before starting
+4. Selects preferred language
+5. Starts interview
+6. Dropdown becomes disabled
+7. Interview conducted in selected language
+8. Interview ends
+9. Dropdown re-enabled for next interview
+
+State Management:
+- selectedLanguage state in Agent component
+- Passed to speech recognition initialization
+- Passed to TTS voice selection
+- Sent to server with API requests
+- Reset on component unmount
+
+================================================================================
+3. SPEECH RECOGNITION INTEGRATION
+================================================================================
+
+3.1 WEB SPEECH API CONFIGURATION
+---------------------------------
+API: Web Speech API (SpeechRecognition)
+Browser Support: Chrome, Edge, Safari (limited Firefox)
+Type: Built-in browser capability
+
+Recognition Setup:
+```typescript
+useEffect(() => {
+  if (typeof window === "undefined") return;
+  
+  const SpeechRecognition = 
+    window.SpeechRecognition || window.webkitSpeechRecognition;
+  
+  if (!SpeechRecognition) {
+    setErrorMessage("Speech recognition not supported in this browser");
+    return;
+  }
+  
+  const recognition = new SpeechRecognition();
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.lang = selectedLanguage; // SET LANGUAGE HERE
+  
+  recognitionRef.current = recognition;
+}, [selectedLanguage]); // Re-initialize when language changes
+```
+
+Language Property:
+```typescript
+recognition.lang = selectedLanguage;
+```
+
+Effect:
+- Browser recognizes speech in specified language
+- Returns transcripts in that language
+- Improves accuracy for language-specific phonemes
+- Handles language-specific grammar rules
+
+3.2 LANGUAGE-SPECIFIC RECOGNITION
+----------------------------------
+English (en-US):
+- Native support in all major browsers
+- High accuracy (95%+)
+- Fast processing
+- Large vocabulary
+
+Hindi (hi-IN):
+- Supported in Chrome, Edge
+- Good accuracy (85%+)
+- Handles Devanagari romanization
+- Mixed Hindi-English (code-switching)
+
+Spanish (es-ES):
+- Excellent support
+- High accuracy (90%+)
+- Handles accents (á, é, í, ó, ú, ñ)
+- Regional variations (Spain vs. Latin America)
+
+French (fr-FR):
+- Good support
+- High accuracy (90%+)
+- Handles accents (é, è, ê, à, ô, ù, ç)
+- Formal vs. informal detection
+
+German (de-DE):
+- Excellent support
+- High accuracy (90%+)
+- Handles compound words
+- Umlauts (ä, ö, ü, ß)
+
+Japanese (ja-JP):
+- Good support in Chrome
+- Moderate accuracy (80%+)
+- Hiragana, Katakana, Kanji
+- Particle recognition
+
+Korean (ko-KR):
+- Good support in Chrome
+- Good accuracy (85%+)
+- Hangul syllable blocks
+- Honorific detection
+
+Chinese (zh-CN):
+- Mandarin support (Simplified)
+- Good accuracy (85%+)
+- Tone-aware recognition
+- Character output
+
+Portuguese (pt-BR):
+- Good support
+- High accuracy (88%+)
+- Brazilian Portuguese variant
+- Handles accents (á, â, ã, é, ê, í, ó, ô, õ, ú, ç)
+
+Russian (ru-RU):
+- Good support in Chrome
+- Good accuracy (85%+)
+- Cyrillic alphabet
+- Case detection
+
+Arabic (ar-SA):
+- Limited support
+- Moderate accuracy (75%+)
+- Right-to-left text
+- Dialectal variations (Saudi variant)
+
+Italian (it-IT):
+- Excellent support
+- High accuracy (90%+)
+- Handles accents (à, è, é, ì, ò, ù)
+- Double consonants
+
+3.3 RECOGNITION ACCURACY FACTORS
+---------------------------------
+Variables Affecting Accuracy:
+1. Browser: Chrome > Edge > Safari > Firefox
+2. Internet connection: Online recognition > Offline
+3. Microphone quality: Better mic = better accuracy
+4. Background noise: Quiet environment crucial
+5. Speaking clarity: Clear pronunciation helps
+6. Language familiarity: Native speakers recognized better
+7. Accent variations: Standard accent works best
+
+Optimization Tips:
+- Use Chrome for best multi-language support
+- Ensure stable internet connection
+- Use quality microphone or headset
+- Minimize background noise
+- Speak clearly and at moderate pace
+- Avoid mixing languages within sentences
+
+3.4 ERROR HANDLING
+------------------
+No Recognition Support:
+```typescript
+if (!SpeechRecognition) {
+  setErrorMessage(
+    selectedLanguage === "en-US"
+      ? "Speech recognition not supported in this browser"
+      : "Speech recognition for this language requires Chrome browser"
+  );
+  return;
+}
+```
+
+Recognition Errors:
+```typescript
+recognition.onerror = (event) => {
+  if (event.error === "no-speech") {
+    pushLog("No speech detected");
+  } else if (event.error === "audio-capture") {
+    setErrorMessage("Microphone not accessible");
+  } else if (event.error === "not-allowed") {
+    setErrorMessage("Microphone permission denied");
+  } else if (event.error === "language-not-supported") {
+    setErrorMessage(`${selectedLanguage} is not supported by your browser`);
+  }
+};
+```
+
+Fallback Strategy:
+- Display error message to user
+- Suggest switching to English
+- Recommend using Chrome browser
+- Provide manual text input option (future)
+
+================================================================================
+4. TEXT-TO-SPEECH INTEGRATION
+================================================================================
+
+4.1 WEB SPEECH API TTS
+-----------------------
+API: Web Speech API (SpeechSynthesis)
+Browser Support: Chrome, Edge, Safari, Firefox
+Voices: System-provided + additional downloads
+
+Basic Implementation:
+```typescript
+const synth = window.speechSynthesis;
+const utterance = new SpeechSynthesisUtterance(text);
+utterance.lang = selectedLanguage;
+utterance.rate = ttsRate; // 1.5 = 150% speed
+synth.speak(utterance);
+```
+
+4.2 VOICE SELECTION BY LANGUAGE
+--------------------------------
+Voice Loading:
+```typescript
+useEffect(() => {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  
+  const loadVoices = () => {
+    const voices = window.speechSynthesis.getVoices();
+    setAvailableVoices(voices);
+    
+    // Auto-select best voice for selected language
+    const langVoices = voices.filter(v => 
+      v.lang.startsWith(selectedLanguage.split("-")[0])
+    );
+    
+    if (langVoices.length > 0) {
+      // Prefer premium/enhanced voices
+      const premium = langVoices.find(v => 
+        v.name.includes("Premium") || 
+        v.name.includes("Enhanced") ||
+        v.name.includes("Google")
+      );
+      setSelectedVoice(premium?.name || langVoices[0].name);
+    }
+  };
+  
+  loadVoices();
+  window.speechSynthesis.onvoiceschanged = loadVoices;
+}, [selectedLanguage]);
+```
+
+Voice Selection Logic:
+1. Get all available voices
+2. Filter by language code prefix (e.g., "en", "hi", "es")
+3. Prefer premium/enhanced voices
+4. Fallback to first available voice
+5. Store selected voice name in state
+
+4.3 LANGUAGE-SPECIFIC VOICES
+-----------------------------
+English (en-US):
+- Voices: Google US English, Microsoft Zira, Samantha
+- Quality: Excellent
+- Natural pronunciation: Yes
+- Availability: All platforms
+
+Hindi (hi-IN):
+- Voices: Google हिन्दी, Microsoft Hemant
+- Quality: Good
+- Natural pronunciation: Moderate
+- Availability: Chrome (Google voices)
+
+Spanish (es-ES):
+- Voices: Google español, Microsoft Helena, Paulina
+- Quality: Excellent
+- Natural pronunciation: Yes
+- Availability: All platforms
+
+French (fr-FR):
+- Voices: Google français, Microsoft Hortense, Thomas
+- Quality: Excellent
+- Natural pronunciation: Yes
+- Availability: All platforms
+
+German (de-DE):
+- Voices: Google Deutsch, Microsoft Hedda, Stefan
+- Quality: Excellent
+- Natural pronunciation: Yes
+- Availability: All platforms
+
+Japanese (ja-JP):
+- Voices: Google 日本語, Microsoft Haruka, Kyoko
+- Quality: Good
+- Natural pronunciation: Yes
+- Availability: Most platforms
+
+Korean (ko-KR):
+- Voices: Google 한국어, Microsoft Heami, Yuna
+- Quality: Good
+- Natural pronunciation: Yes
+- Availability: Chrome, Edge
+
+Chinese (zh-CN):
+- Voices: Google 普通话, Microsoft Huihui, Ting-Ting
+- Quality: Good
+- Natural pronunciation: Yes
+- Availability: Most platforms
+
+Portuguese (pt-BR):
+- Voices: Google português, Microsoft Maria, Luciana
+- Quality: Excellent
+- Natural pronunciation: Yes
+- Availability: All platforms
+
+Russian (ru-RU):
+- Voices: Google русский, Microsoft Irina, Yuri
+- Quality: Good
+- Natural pronunciation: Yes
+- Availability: Most platforms
+
+Arabic (ar-SA):
+- Voices: Google العربية, Microsoft Naayf, Maged
+- Quality: Moderate
+- Natural pronunciation: Limited
+- Availability: Chrome (Google voices)
+
+Italian (it-IT):
+- Voices: Google italiano, Microsoft Elsa, Alice
+- Quality: Excellent
+- Natural pronunciation: Yes
+- Availability: All platforms
+
+4.4 TTS QUALITY ENHANCEMENT
+----------------------------
+Speech Rate Adjustment:
+```typescript
+const [ttsRate, setTtsRate] = useState<number>(1.5);
+utterance.rate = ttsRate; // 1.0 = normal, 1.5 = 50% faster
+```
+
+Rate Recommendations:
+- English: 1.5 (fast but clear)
+- Hindi: 1.3 (slower for clarity)
+- Spanish: 1.4 (moderate)
+- French: 1.4 (moderate)
+- German: 1.3 (slower for compound words)
+- Japanese: 1.2 (slower for proper pronunciation)
+- Korean: 1.3 (moderate)
+- Chinese: 1.2 (slower for tones)
+- Portuguese: 1.4 (moderate)
+- Russian: 1.3 (slower for clarity)
+- Arabic: 1.2 (slower for proper pronunciation)
+- Italian: 1.5 (fast but clear)
+
+Pitch Adjustment (Optional):
+```typescript
+utterance.pitch = 1.0; // 0.5 to 2.0, default 1.0
+```
+
+Volume Control:
+```typescript
+utterance.volume = 1.0; // 0.0 to 1.0, default 1.0
+```
+
+Text Sanitization:
+```typescript
+const sanitizeForSpeech = (text: string) => {
+  return text
+    .replace(/\*/g, '')           // Remove markdown asterisks
+    .replace(/[`_~]/g, '')        // Remove backticks/underscores
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1') // Remove markdown links
+    .replace(/\s+/g, ' ')         // Collapse whitespace
+    .trim();
+};
+```
+
+4.5 FALLBACK TTS SERVER
+------------------------
+Purpose: Backup when browser TTS unavailable
+Endpoint: /api/tts/route.ts
+Implementation: Server-side TTS generation
+
+Future Enhancement:
+- Use Google Cloud Text-to-Speech API
+- Generate audio files on server
+- Return audio URL for playback
+- Better voice quality than browser TTS
+- More consistent across devices
+
+================================================================================
+5. AI MODEL LANGUAGE AWARENESS
+================================================================================
+
+5.1 LANGUAGE CONTEXT IN PROMPTS
+--------------------------------
+All API calls include language parameter:
+```typescript
+const response = await fetch('/api/interview/respond', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    userId,
+    interviewId,
+    userMessage,
+    language: selectedLanguage  // INCLUDE LANGUAGE
+  })
+});
+```
+
+5.2 SERVER-SIDE LANGUAGE HANDLING
+----------------------------------
+File: app/api/interview/respond/route.ts
+
+Language Detection:
+```typescript
+export async function POST(req: Request) {
+  const { userId, interviewId, userMessage, language } = await req.json();
+  
+  // Use language parameter for AI instructions
+  const languageName = SUPPORTED_LANGUAGES.find(
+    l => l.code === language
+  )?.name || "English";
+  
+  const systemPrompt = `You are conducting an interview in ${languageName}. 
+    Respond in ${languageName} language only. 
+    Ask questions and provide feedback in ${languageName}.`;
+  
+  // ...AI call with systemPrompt
+}
+```
+
+5.3 GEMINI AI MULTI-LANGUAGE SUPPORT
+-------------------------------------
+Model: Google Gemini 2.0 Flash Exp
+Languages: 100+ languages supported
+Quality: High for major languages
+
+Language Capabilities:
+- Understand questions in target language
+- Generate responses in target language
+- Maintain context across languages
+- Handle code-switching (bilingual users)
+- Translate technical terms appropriately
+
+Prompt Engineering:
+```typescript
+const languageInstructions = {
+  "en-US": "You are conducting a professional job interview in English.",
+  "hi-IN": "आप हिंदी में एक व्यावसायिक नौकरी साक्षात्कार आयोजित कर रहे हैं।",
+  "es-ES": "Estás realizando una entrevista de trabajo profesional en español.",
+  "fr-FR": "Vous menez un entretien d'embauche professionnel en français.",
+  "de-DE": "Sie führen ein professionelles Vorstellungsgespräch auf Deutsch durch.",
+  "ja-JP": "あなたは日本語でプロフェッショナルな就職面接を行っています。",
+  "ko-KR": "한국어로 전문적인 취업 면접을 진행하고 있습니다.",
+  "zh-CN": "您正在用中文进行专业的工作面试。",
+  "pt-BR": "Você está conduzindo uma entrevista de emprego profissional em português.",
+  "ru-RU": "Вы проводите профессиональное собеседование на русском языке.",
+  "ar-SA": "أنت تجري مقابلة عمل احترافية باللغة العربية.",
+  "it-IT": "Stai conducendo un colloquio di lavoro professionale in italiano."
+};
+
+const systemPrompt = languageInstructions[language] || languageInstructions["en-US"];
+```
+
+5.4 QUESTION GENERATION BY LANGUAGE
+------------------------------------
+File: app/api/interview/generate-questions/route.ts
+
+Language-Aware Questions:
+```typescript
+const prompt = `Generate ${count} ${difficulty} interview questions for ${type} position.
+Respond in ${languageName} language.
+Questions should be appropriate for ${languageName}-speaking candidates.
+Include language-specific terminology when applicable.`;
+
+const response = await model.generateContent(prompt);
+```
+
+Examples:
+English: "Explain the difference between var, let, and const in JavaScript."
+Hindi: "JavaScript में var, let, और const के बीच अंतर समझाइए।"
+Spanish: "Explica la diferencia entre var, let y const en JavaScript."
+French: "Expliquez la différence entre var, let et const en JavaScript."
+German: "Erklären Sie den Unterschied zwischen var, let und const in JavaScript."
+Japanese: "JavaScriptのvar、let、constの違いを説明してください。"
+
+5.5 FEEDBACK GENERATION BY LANGUAGE
+------------------------------------
+File: app/api/interview/assess/route.ts
+
+Language-Specific Feedback:
+```typescript
+const feedbackPrompt = `Analyze this interview transcript in ${languageName}.
+Provide constructive feedback in ${languageName} language.
+Consider language-specific communication patterns.
+Be culturally appropriate for ${languageName} speakers.`;
+```
+
+Cultural Considerations:
+- English: Direct, concise feedback
+- Hindi: Respectful, encouraging tone
+- Spanish: Warm, supportive language
+- French: Formal, structured feedback
+- German: Precise, detailed analysis
+- Japanese: Polite, indirect criticism
+- Korean: Respectful honorifics
+- Chinese: Face-saving, positive framing
+- Portuguese: Friendly, constructive
+- Russian: Straightforward, honest
+- Arabic: Formal, respectful
+- Italian: Expressive, encouraging
+
+================================================================================
+6. IMPLEMENTATION DETAILS
+================================================================================
+
+6.1 COMPLETE AGENT COMPONENT FLOW
+----------------------------------
+1. Component Mounts:
+   - Load available TTS voices
+   - Initialize speech recognition
+   - Set default language (en-US)
+
+2. User Selects Language:
+   - Update selectedLanguage state
+   - Re-initialize speech recognition with new language
+   - Update TTS voice selection
+
+3. Interview Starts:
+   - Disable language dropdown
+   - Configure recognition.lang = selectedLanguage
+   - Send language to server (/api/interview/start)
+   - AI receives language context
+
+4. Speech Recognition:
+   - Capture speech in selected language
+   - Transcribe to text in that language
+   - Send to server with language parameter
+
+5. AI Response:
+   - AI generates response in selected language
+   - Server returns text response
+   - Client plays via TTS in selected language
+
+6. Interview Ends:
+   - Generate feedback in selected language
+   - Store transcript (mixed language if applicable)
+   - Display feedback in UI
+
+7. Component Cleanup:
+   - Stop speech recognition
+   - Cancel any pending TTS
+   - Reset language selection for next session
+
+6.2 ERROR BOUNDARIES
+---------------------
+Language Not Supported (Recognition):
+```typescript
+recognition.onerror = (event) => {
+  if (event.error === "language-not-supported") {
+    setErrorMessage(
+      `Speech recognition for ${selectedLanguage} is not supported by your browser. ` +
+      `Please use Google Chrome or switch to English.`
+    );
+    setCallStatus(CallStatus.INACTIVE);
+  }
+};
+```
+
+Voice Not Available (TTS):
+```typescript
+const voice = availableVoices.find(v => v.name === selectedVoice);
+if (!voice) {
+  // Fallback to any voice matching language
+  const fallbackVoice = availableVoices.find(v => 
+    v.lang.startsWith(selectedLanguage.split("-")[0])
+  );
+  if (fallbackVoice) {
+    setSelectedVoice(fallbackVoice.name);
+  } else {
+    // Last resort: use default voice (usually English)
+    setSelectedVoice(availableVoices[0]?.name || null);
+  }
+}
+```
+
+AI Response in Wrong Language:
+```typescript
+// Future enhancement: validate AI response language
+const detectLanguage = (text: string): string => {
+  // Use regex/heuristics to detect language
+  // If mismatch, request regeneration from AI
+};
+```
+
+6.3 PERFORMANCE CONSIDERATIONS
+-------------------------------
+Voice Loading:
+- Asynchronous, may take 1-2 seconds
+- Start interview disabled until voices loaded
+- Show loading indicator if needed
+
+Recognition Latency:
+- Real-time transcription: 100-500ms delay
+- Depends on internet speed
+- Language complexity affects latency
+- Longer for non-Latin scripts
+
+TTS Playback:
+- Instant for short text (<100 chars)
+- May queue for long text
+- Interruption handling for user speech
+- Cancel pending utterances when needed
+
+6.4 TESTING MULTI-LANGUAGE
+---------------------------
+Test Cases:
+1. Select each language individually
+2. Conduct full interview in each language
+3. Test speech recognition accuracy
+4. Verify TTS pronunciation quality
+5. Check AI response appropriateness
+6. Test language switching between interviews
+7. Verify feedback generation in each language
+8. Test error handling for unsupported languages
+
+Browser Compatibility Testing:
+- Chrome (best support)
+- Edge (good support)
+- Safari (limited support)
+- Firefox (limited support)
+
+Device Testing:
+- Desktop: Full feature support
+- Mobile iOS: Limited TTS voices
+- Mobile Android: Good support in Chrome
+- Tablets: Same as mobile
+
+================================================================================
+7. FUTURE ENHANCEMENTS
+================================================================================
+
+7.1 PLANNED IMPROVEMENTS
+-------------------------
+1. Language Persistence:
+   - Save user language preference in Firestore
+   - Auto-select on next visit
+   - Profile setting for default language
+
+2. Mixed Language Support:
+   - Detect code-switching mid-interview
+   - Handle bilingual responses
+   - Technical terms in English, explanations in native language
+
+3. Enhanced Voice Selection:
+   - User-selectable voice (male/female, accent)
+   - Preview voice before interview
+   - Custom voice settings per language
+
+4. Translation Features:
+   - Optional English subtitles for non-English interviews
+   - Bilingual feedback (native + English)
+   - Transcript translation post-interview
+
+5. Language-Specific Scoring:
+   - Adjust assessment criteria by language
+   - Account for language proficiency
+   - Separate technical vs. communication scores
+
+6. Expanded Language List:
+   - Add 10+ more languages
+   - Regional variants (en-GB, es-MX, fr-CA)
+   - Dialects and minority languages
+
+7.2 ACCESSIBILITY ENHANCEMENTS
+-------------------------------
+- Keyboard navigation for language selector
+- Screen reader announcements for language changes
+- Visual indicators for active language
+- Fallback text input for speech recognition failures
+- Adjustable TTS speed per language
+
+7.3 ANALYTICS & INSIGHTS
+-------------------------
+- Track language usage statistics
+- Analyze accuracy by language
+- Identify language-specific issues
+- Optimize voice selection based on user feedback
+- A/B test language-specific prompts

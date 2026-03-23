@@ -1,0 +1,1034 @@
+================================================================================
+AUTHENTICATION SYSTEM - COMPLETE SPECIFICATION
+================================================================================
+Project: Mockzilla
+Authentication Provider: Firebase Authentication
+Session Management: HTTP-Only Cookies
+Session Duration: 7 Days
+
+================================================================================
+1. AUTHENTICATION ARCHITECTURE
+================================================================================
+
+1.1 HYBRID APPROACH
+-------------------
+The authentication system uses a dual-layer approach:
+
+Client Layer (Browser):
+- Firebase Client SDK (firebase package v11.10.0)
+- Handles UI interactions and initial authentication
+- Creates user accounts
+- Generates ID tokens
+- Manages client-side auth state
+
+Server Layer (Next.js):
+- Firebase Admin SDK (firebase-admin v13.4.0)
+- Verifies ID tokens
+- Creates session cookies
+- Validates sessions on each request
+- Performs database operations securely
+
+Benefits:
+- Secure server-side validation
+- Fast client-side interactions
+- HTTP-only cookies prevent XSS attacks
+- No token exposure to JavaScript
+- Automatic token refresh
+
+1.2 AUTHENTICATION FLOW DIAGRAM
+-------------------------------
+User                    Client              Server              Firebase
+  |                       |                   |                   |
+  |--[Sign Up Form]------>|                   |                   |
+  |                       |--[Create User]--->|                   |
+  |                       |                   |--[Auth Request]-->|
+  |                       |                   |<--[UID]-----------|
+  |                       |<--[User Created]--|                   |
+  |                       |--[Get ID Token]-->|                   |
+  |                       |<--[ID Token]------|                   |
+  |                       |--[signUp Action]->|                   |
+  |                       |                   |--[Save to DB]---->|
+  |<--[Success Message]---|<--[Success]-------|                   |
+  |                       |                   |                   |
+  |--[Sign In Form]------>|                   |                   |
+  |                       |--[Sign In]------->|                   |
+  |                       |                   |--[Verify]-------->|
+  |                       |                   |<--[ID Token]------|
+  |                       |<--[Authenticated]-|                   |
+  |                       |--[signIn Action]->|                   |
+  |                       |                   |--[Create Cookie]->|
+  |                       |                   |<--[Session]-------|
+  |<--[Cookie Set]--------|<--[Success]-------|                   |
+  |                       |                   |                   |
+  |--[Access Protected]-->|                   |                   |
+  |                       |--[Request]------->|                   |
+  |                       |                   |--[Verify Cookie]->|
+  |                       |                   |<--[User Data]-----|
+  |<--[Page Rendered]-----|<--[Response]------|                   |
+
+================================================================================
+2. FIREBASE CONFIGURATION
+================================================================================
+
+2.1 CLIENT CONFIGURATION
+------------------------
+File: firebase/client.ts
+Size: ~50 lines
+Purpose: Initialize Firebase for browser use
+
+Code Structure:
+```typescript
+import { initializeApp, getApp, getApps } from "firebase/app";
+import { getAuth } from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAEQaF9KULCeGqp1xFWaZxSuiXjR-0TeD8",
+  authDomain: "mockzilla-59fc8.firebaseapp.com",
+  projectId: "mockzilla-59fc8",
+  storageBucket: "mockzilla-59fc8.firebasestorage.app",
+  messagingSenderId: "250482588617",
+  appId: "1:250482588617:web:ee7451041f930dbe9e0618",
+  measurementId: "G-KZMNZXLLXW"
+};
+
+const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+```
+
+Configuration Breakdown:
+- apiKey: Public API key (safe to expose)
+- authDomain: Authentication domain
+- projectId: Firebase project identifier
+- storageBucket: Cloud storage bucket
+- messagingSenderId: Cloud messaging ID
+- appId: Firebase app identifier
+- measurementId: Google Analytics ID
+
+Singleton Pattern:
+- getApps().length checks if already initialized
+- Prevents multiple Firebase instances
+- Ensures consistent app reference
+
+2.2 ADMIN CONFIGURATION
+-----------------------
+File: firebase/admin.ts
+Size: ~70 lines
+Purpose: Initialize Firebase Admin SDK
+
+Code Structure:
+```typescript
+import { initializeApp, getApps, cert } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { getFirestore } from "firebase-admin/firestore";
+
+function initFirebaseAdmin() {
+  const apps = getApps();
+  
+  const hasServiceAccount =
+    !!process.env.FIREBASE_PROJECT_ID &&
+    !!process.env.FIREBASE_CLIENT_EMAIL &&
+    !!process.env.FIREBASE_PRIVATE_KEY;
+  
+  if (!hasServiceAccount) {
+    // Return proxy that throws errors
+    return {
+      auth: proxyThatThrows,
+      db: proxyThatThrows
+    };
+  }
+  
+  if (!apps.length) {
+    initializeApp({
+      credential: cert({
+        projectId: process.env.FIREBASE_PROJECT_ID,
+        clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+        privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n")
+      })
+    });
+  }
+  
+  return {
+    auth: getAuth(),
+    db: getFirestore()
+  };
+}
+
+export const { auth, db } = initFirebaseAdmin();
+```
+
+Environment Variables:
+1. FIREBASE_PROJECT_ID
+   - Value: "mockzilla-59fc8"
+   - Location: .env.local
+   - Required: Yes
+
+2. FIREBASE_CLIENT_EMAIL
+   - Value: Service account email
+   - Format: firebase-adminsdk-xxxxx@mockzilla-59fc8.iam.gserviceaccount.com
+   - Location: .env.local
+   - Required: Yes
+
+3. FIREBASE_PRIVATE_KEY
+   - Value: Service account private key
+   - Format: "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+   - Location: .env.local
+   - Required: Yes
+   - Important: Newlines must be escaped as \\n
+
+Graceful Degradation:
+- Checks for required environment variables
+- Returns error-throwing proxy if not configured
+- Prevents app crash in development
+- Provides clear error messages
+
+Security Features:
+- Private key never exposed to client
+- Server-side only execution
+- Credential validation before use
+
+================================================================================
+3. SERVER ACTIONS
+================================================================================
+
+3.1 SIGN-UP ACTION
+------------------
+File: lib/actions/auth.action.ts
+Function: signUp(params: SignUpParams)
+
+Input Parameters:
+```typescript
+interface SignUpParams {
+  uid: string;        // Firebase Auth UID
+  name: string;       // User's display name
+  email: string;      // User's email
+  password: string;   // User's password (not stored)
+}
+```
+
+Process Flow:
+1. Receive user data from client
+2. Check if user document already exists
+3. If exists, return error message
+4. Create new document in 'users' collection
+5. Document ID = Firebase Auth UID
+6. Store name and email only
+7. Return success/failure response
+
+Firestore Document:
+Collection: users
+Document ID: {uid}
+Data:
+```typescript
+{
+  name: string,
+  email: string
+  // Future fields:
+  // profileURL?: string,
+  // resumeURL?: string
+}
+```
+
+Error Handling:
+- Duplicate user check
+- Firebase-specific errors
+- Email already exists (auth/email-already-exists)
+- Generic fallback errors
+
+Return Value:
+```typescript
+{
+  success: boolean,
+  message: string
+}
+```
+
+Example Usage:
+```typescript
+const result = await signUp({
+  uid: "abc123",
+  name: "John Doe",
+  email: "john@example.com",
+  password: "secure123"
+});
+
+if (result.success) {
+  // Redirect to sign-in
+} else {
+  // Show error message
+}
+```
+
+3.2 SIGN-IN ACTION
+------------------
+File: lib/actions/auth.action.ts
+Function: signIn(params: SignInParams)
+
+Input Parameters:
+```typescript
+interface SignInParams {
+  email: string;      // User's email
+  idToken: string;    // Firebase ID token
+}
+```
+
+Process Flow:
+1. Receive email and ID token
+2. Verify user exists in Firestore
+3. If not exists, return error
+4. Call setSessionCookie() with ID token
+5. Create HTTP-only session cookie
+6. Set cookie in browser
+7. Return success/failure
+
+Session Cookie Creation:
+Function: setSessionCookie(idToken: string)
+
+Implementation:
+```typescript
+export async function setSessionCookie(idToken: string) {
+  const cookieStore = await cookies();
+  
+  // Create session cookie from ID token
+  const sessionCookie = await auth.createSessionCookie(idToken, {
+    expiresIn: SESSION_DURATION * 1000  // 7 days in milliseconds
+  });
+  
+  // Set in browser
+  cookieStore.set("session", sessionCookie, {
+    maxAge: SESSION_DURATION,      // 604800 seconds
+    httpOnly: true,                // Prevents XSS
+    secure: process.env.NODE_ENV === "production",  // HTTPS only in prod
+    path: "/",                     // Available site-wide
+    sameSite: "lax"                // CSRF protection
+  });
+}
+```
+
+Cookie Configuration:
+- Name: "session"
+- Duration: 7 days (604800 seconds)
+- HTTP-Only: true (JavaScript cannot access)
+- Secure: true in production (HTTPS required)
+- SameSite: lax (allows some cross-site requests)
+- Path: / (available on all routes)
+
+Security Benefits:
+- HTTP-only prevents XSS attacks
+- Secure flag prevents man-in-the-middle
+- SameSite prevents CSRF attacks
+- Short-lived but auto-refreshed
+
+3.3 SIGN-OUT ACTION
+-------------------
+File: lib/actions/auth.action.ts
+Function: signOut()
+
+Process:
+1. User clicks sign-out button
+2. Server Action is called
+3. Delete "session" cookie from browser
+4. User is redirected to sign-in page
+
+Implementation:
+```typescript
+export async function signOut() {
+  const cookieStore = await cookies();
+  cookieStore.delete("session");
+}
+```
+
+Simple and Effective:
+- No Firebase call needed
+- Just remove cookie
+- Session becomes invalid
+- Next request treats user as unauthenticated
+
+3.4 GET CURRENT USER
+--------------------
+File: lib/actions/auth.action.ts
+Function: getCurrentUser()
+
+Return Type:
+```typescript
+Promise<User | null>
+```
+
+Process Flow:
+1. Read "session" cookie from request
+2. If no cookie, return null
+3. Verify session cookie with Firebase Admin
+4. Decode user claims (includes UID)
+5. Fetch user document from Firestore
+6. If document doesn't exist, return null
+7. Return User object with data
+
+Implementation:
+```typescript
+export async function getCurrentUser(): Promise<User | null> {
+  const cookieStore = await cookies();
+  const sessionCookie = cookieStore.get("session")?.value;
+  
+  if (!sessionCookie) return null;
+  
+  try {
+    // Verify cookie is valid
+    const decodedClaims = await auth.verifySessionCookie(sessionCookie, true);
+    
+    // Get user data from Firestore
+    const userRecord = await db
+      .collection("users")
+      .doc(decodedClaims.uid)
+      .get();
+    
+    if (!userRecord.exists) return null;
+    
+    return {
+      ...userRecord.data(),
+      id: userRecord.id
+    } as User;
+  } catch (error) {
+    console.log(error);
+    return null;
+  }
+}
+```
+
+Usage in Pages:
+```typescript
+const user = await getCurrentUser();
+if (!user) redirect('/sign-in');
+
+// User is authenticated
+console.log(user.name, user.email, user.id);
+```
+
+3.5 IS AUTHENTICATED
+--------------------
+File: lib/actions/auth.action.ts
+Function: isAuthenticated()
+
+Return Type: Promise<boolean>
+
+Simple Check:
+```typescript
+export async function isAuthenticated() {
+  const user = await getCurrentUser();
+  return !!user;
+}
+```
+
+Usage:
+```typescript
+const authenticated = await isAuthenticated();
+if (!authenticated) {
+  // Redirect or show login
+}
+```
+
+================================================================================
+4. CLIENT-SIDE AUTHENTICATION
+================================================================================
+
+4.1 AUTHENTICATION FORM
+------------------------
+File: components/AuthForm.tsx
+Size: ~163 lines
+Purpose: Dual-mode form for sign-in and sign-up
+
+Component Structure:
+```typescript
+const AuthForm = ({ type }: { type: FormType }) => {
+  // type is "sign-in" | "sign-up"
+  
+  const router = useRouter();
+  const form = useForm<FormData>({
+    resolver: zodResolver(authFormSchema(type)),
+    defaultValues: {
+      name: "",
+      email: "",
+      password: ""
+    }
+  });
+  
+  const onSubmit = async (data: FormData) => {
+    // Handle authentication
+  };
+  
+  return (
+    <Form {...form}>
+      {/* Form fields */}
+    </Form>
+  );
+};
+```
+
+4.2 FORM SCHEMA VALIDATION
+---------------------------
+Zod Schema Definition:
+
+```typescript
+const authFormSchema = (type: FormType) => {
+  return z.object({
+    name: type === "sign-up" 
+      ? z.string().min(3, "Name must be at least 3 characters")
+      : z.string().optional(),
+    email: z.string().email("Invalid email address"),
+    password: z.string().min(3, "Password must be at least 3 characters")
+  });
+};
+```
+
+Validation Rules:
+1. Name (Sign-up only):
+   - Required for sign-up
+   - Optional for sign-in
+   - Minimum 3 characters
+   - Type: string
+
+2. Email (Required both):
+   - Must be valid email format
+   - Built-in email validation
+   - Case-insensitive
+
+3. Password (Required both):
+   - Minimum 3 characters
+   - No maximum (could be added)
+   - Plain text (hashed by Firebase)
+
+4.3 SIGN-UP FLOW
+----------------
+File: components/AuthForm.tsx
+Function: onSubmit() when type="sign-up"
+
+Step-by-Step Process:
+1. User fills form (name, email, password)
+2. Form validates on submit
+3. If valid, call Firebase createUserWithEmailAndPassword()
+4. Firebase creates user account
+5. Receive userCredential with UID
+6. Call signUp() Server Action with user data
+7. Server Action creates Firestore document
+8. Show success toast notification
+9. Redirect to /sign-in page
+
+Code:
+```typescript
+const onSubmit = async (data: FormData) => {
+  try {
+    if (type === "sign-up") {
+      const { name, email, password } = data;
+      
+      // Create Firebase Auth user
+      const userCredential = await createUserWithEmailAndPassword(
+        auth,
+        email,
+        password
+      );
+      
+      // Save to Firestore
+      const result = await signUp({
+        uid: userCredential.user.uid,
+        name: name!,
+        email,
+        password
+      });
+      
+      if (!result.success) {
+        toast.error(result.message);
+        return;
+      }
+      
+      toast.success("Account created successfully. Please sign in.");
+      router.push("/sign-in");
+    }
+  } catch (error) {
+    console.log(error);
+    toast.error(`There was an error: ${error}`);
+  }
+};
+```
+
+User Experience:
+- Immediate client-side validation
+- Loading state during API calls
+- Success toast notification
+- Automatic redirect
+- Error handling with user-friendly messages
+
+4.4 SIGN-IN FLOW
+----------------
+File: components/AuthForm.tsx
+Function: onSubmit() when type="sign-in"
+
+Step-by-Step Process:
+1. User enters email and password
+2. Form validates on submit
+3. Call Firebase signInWithEmailAndPassword()
+4. Firebase authenticates user
+5. Get ID token from userCredential
+6. Call signIn() Server Action with email and token
+7. Server creates session cookie
+8. Show success toast
+9. Force full page reload (for cookie recognition)
+10. Redirect to dashboard
+
+Code:
+```typescript
+const onSubmit = async (data: FormData) => {
+  try {
+    if (type === "sign-in") {
+      const { email, password } = data;
+      
+      // Authenticate with Firebase
+      const userCredential = await signInWithEmailAndPassword(
+        auth,
+        email,
+        password
+      );
+      
+      // Get ID token
+      const idToken = await userCredential.user.getIdToken();
+      if (!idToken) {
+        toast.error("Sign in Failed. Please try again.");
+        return;
+      }
+      
+      // Create session cookie
+      await signIn({
+        email,
+        idToken
+      });
+      
+      toast.success("Signed in successfully.");
+      
+      // Force reload to recognize session
+      window.location.href = "/";
+    }
+  } catch (error) {
+    console.log(error);
+    toast.error(`There was an error: ${error}`);
+  }
+};
+```
+
+Full Page Reload Reason:
+- Next.js needs to recognize new cookie
+- Server Components must re-evaluate auth
+- window.location.href forces complete reload
+- Ensures getCurrentUser() sees new session
+
+4.5 FORM UI COMPONENTS
+----------------------
+FormField Component:
+- Reusable form field wrapper
+- Integrates with react-hook-form
+- Shows validation errors
+- Consistent styling
+
+Input Types:
+1. Text (Name)
+2. Email (Email)
+3. Password (Password)
+
+Additional Elements:
+- Submit button
+- Link to switch forms
+- Logo/branding
+- Error messages
+- Success feedback
+
+================================================================================
+5. ROUTE PROTECTION
+================================================================================
+
+5.1 PROTECTION STRATEGY
+-----------------------
+All protected pages use the same pattern:
+
+```typescript
+// In any protected page.tsx
+const user = await getCurrentUser();
+if (!user) redirect('/sign-in');
+
+// Continue rendering protected content
+```
+
+Implementation Location:
+- Page component level (Server Component)
+- Before any data fetching
+- Redirects immediately if not authenticated
+
+5.2 PROTECTED ROUTES LIST
+--------------------------
+1. Dashboard: /
+   File: app/(root)/page.tsx
+   Protection: First line of component
+
+2. Interview Page: /interview/[id]
+   File: app/(root)/interview/[id]/page.tsx
+   Protection: After params resolution
+
+3. Feedback Page: /interview/[id]/feedback
+   File: app/(root)/interview/[id]/feedback/page.tsx
+   Protection: After params resolution
+
+4. Profile Routes: /profile/*
+   Protection: Layout or page level
+
+5.3 PUBLIC ROUTES
+-----------------
+1. Sign In: /sign-in
+   File: app/(auth)/sign-in/page.tsx
+   No protection needed
+
+2. Sign Up: /sign-up
+   File: app/(auth)/sign-up/page.tsx
+   No protection needed
+
+5.4 MIDDLEWARE ALTERNATIVE
+---------------------------
+Current: Page-level protection
+Alternative: Next.js middleware
+
+Could Implement:
+```typescript
+// middleware.ts
+export function middleware(request: NextRequest) {
+  const session = request.cookies.get('session');
+  
+  if (!session && request.nextUrl.pathname.startsWith('/interview')) {
+    return NextResponse.redirect(new URL('/sign-in', request.url));
+  }
+}
+
+export const config = {
+  matcher: ['/interview/:path*', '/profile/:path*', '/']
+};
+```
+
+Benefits of Current Approach:
+- Simpler to understand
+- No middleware complexity
+- Works with Server Components
+- Easy to debug
+
+================================================================================
+6. USER DATA MANAGEMENT
+================================================================================
+
+6.1 USER TYPE DEFINITION
+-------------------------
+File: types/index.d.ts
+
+```typescript
+interface User {
+  name: string;        // Display name
+  email: string;       // Email address
+  id: string;          // Firebase UID
+  photoURL?: string;   // Profile picture URL
+  avatar?: string;     // Avatar selection
+}
+```
+
+6.2 USER DOCUMENT STRUCTURE
+----------------------------
+Firestore Collection: users
+Document ID: Firebase Auth UID
+
+Stored Fields:
+```json
+{
+  "name": "John Doe",
+  "email": "john@example.com"
+}
+```
+
+Future Fields (Commented in Code):
+- profileURL: URL to uploaded profile picture
+- resumeURL: URL to uploaded resume
+- bio: User biography
+- skills: Array of skills
+- experience: Years of experience
+- location: User location
+- linkedin: LinkedIn profile URL
+- github: GitHub profile URL
+
+6.3 USER DATA ACCESS
+--------------------
+All user data access goes through Server Actions:
+- getCurrentUser(): Get current authenticated user
+- No direct Firestore queries from client
+- Server-side validation always
+
+Benefits:
+- Security: Data validation on server
+- Performance: Server-side caching possible
+- Consistency: Single source of truth
+- Type Safety: TypeScript types enforced
+
+================================================================================
+7. SESSION MANAGEMENT
+================================================================================
+
+7.1 SESSION LIFECYCLE
+----------------------
+Creation:
+- User signs in
+- ID token generated
+- Session cookie created (7-day expiration)
+- Cookie set in browser
+
+Validation:
+- Every protected page request
+- getCurrentUser() verifies cookie
+- Firebase Admin validates signature
+- User data retrieved from Firestore
+
+Renewal:
+- Automatic by Firebase
+- Client SDK refreshes token
+- New session cookie created
+- Seamless for user
+
+Termination:
+- User signs out
+- Cookie deleted
+- All requests become unauthenticated
+- Redirect to sign-in
+
+7.2 SESSION SECURITY
+--------------------
+Cookie Attributes:
+- httpOnly: true → JavaScript cannot access
+- secure: true (prod) → HTTPS only
+- sameSite: "lax" → CSRF protection
+- path: "/" → Available site-wide
+- maxAge: 604800 → 7-day expiration
+
+Security Benefits:
+1. XSS Protection: httpOnly prevents script access
+2. MITM Protection: secure requires HTTPS
+3. CSRF Protection: sameSite limits cross-origin
+4. Token Expiration: Auto-logout after 7 days
+5. Server Validation: Every request verified
+
+7.3 TOKEN REFRESH
+-----------------
+Automatic Refresh:
+- Firebase Client SDK handles refresh
+- Happens before token expiration
+- Transparent to user
+- New ID token generated
+- Session cookie updated
+
+Manual Refresh:
+- Not needed with session cookies
+- Firebase handles token lifecycle
+- Cookie remains valid for 7 days
+
+================================================================================
+8. ERROR HANDLING
+================================================================================
+
+8.1 COMMON AUTH ERRORS
+-----------------------
+1. auth/email-already-exists
+   - User trying to sign up with existing email
+   - Handle: Show friendly error message
+   - Solution: Redirect to sign-in
+
+2. auth/wrong-password
+   - Incorrect password during sign-in
+   - Handle: Generic error for security
+   - Solution: Password reset link
+
+3. auth/user-not-found
+   - Email not registered
+   - Handle: Suggest sign-up
+   - Solution: Redirect to registration
+
+4. auth/invalid-email
+   - Malformed email address
+   - Handle: Client-side validation catches this
+   - Solution: Show format requirement
+
+5. auth/weak-password
+   - Password too simple
+   - Handle: Currently min 3 chars
+   - Solution: Strengthen requirements
+
+8.2 ERROR HANDLING PATTERNS
+----------------------------
+Try-Catch Blocks:
+```typescript
+try {
+  // Authentication operation
+} catch (error: any) {
+  console.error("Auth error:", error);
+  
+  if (error.code === "auth/email-already-exists") {
+    return {
+      success: false,
+      message: "This email is already in use"
+    };
+  }
+  
+  return {
+    success: false,
+    message: "Failed to authenticate. Please try again."
+  };
+}
+```
+
+User-Friendly Messages:
+- No technical jargon
+- Actionable suggestions
+- Positive tone
+- Clear next steps
+
+Logging:
+- Console.error for debugging
+- Don't expose to users
+- Include error codes
+- Track error patterns
+
+================================================================================
+9. SECURITY BEST PRACTICES
+================================================================================
+
+9.1 IMPLEMENTED SECURITY
+-------------------------
+✓ HTTP-only session cookies
+✓ Secure cookies in production
+✓ SameSite CSRF protection
+✓ Server-side session validation
+✓ Environment variable secrets
+✓ Firebase Admin SDK isolation
+✓ No token exposure to JavaScript
+✓ Automatic token refresh
+✓ 7-day session expiration
+✓ Error message sanitization
+
+9.2 RECOMMENDED ADDITIONS
+--------------------------
+☐ Password strength requirements (currently min 3)
+☐ Rate limiting on auth endpoints
+☐ Email verification requirement
+☐ Two-factor authentication (2FA)
+☐ Account lockout after failed attempts
+☐ Password reset functionality
+☐ Session management (view all sessions)
+☐ Login activity monitoring
+☐ IP-based access control
+☐ Security audit logging
+
+9.3 FIREBASE SECURITY RULES
+----------------------------
+Recommended Firestore Rules:
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read, write: if request.auth != null 
+        && request.auth.uid == userId;
+    }
+  }
+}
+```
+
+Benefits:
+- User can only access own data
+- Server can bypass with Admin SDK
+- Prevents unauthorized access
+- Double layer of security
+
+================================================================================
+10. TESTING AUTHENTICATION
+================================================================================
+
+10.1 MANUAL TESTING STEPS
+--------------------------
+Sign-Up Test:
+1. Go to /sign-up
+2. Fill form with valid data
+3. Submit form
+4. Verify success toast
+5. Check redirect to /sign-in
+6. Verify user in Firebase Console
+7. Verify document in Firestore
+
+Sign-In Test:
+1. Go to /sign-in
+2. Enter registered credentials
+3. Submit form
+4. Verify success toast
+5. Check redirect to dashboard
+6. Verify session cookie in DevTools
+7. Verify protected routes accessible
+
+Sign-Out Test:
+1. While logged in, click sign-out
+2. Verify redirect to /sign-in
+3. Check cookie deleted in DevTools
+4. Try accessing protected route
+5. Verify redirect to /sign-in
+
+Session Persistence Test:
+1. Sign in
+2. Close browser
+3. Reopen browser
+4. Navigate to protected route
+5. Verify still authenticated
+6. Session should persist up to 7 days
+
+10.2 DEBUGGING TIPS
+-------------------
+Check Session Cookie:
+- Open DevTools → Application → Cookies
+- Look for "session" cookie
+- Verify httpOnly flag is true
+- Check expiration date
+
+Check Environment Variables:
+```bash
+# In terminal
+echo $FIREBASE_PROJECT_ID
+echo $FIREBASE_CLIENT_EMAIL
+# Private key too long to echo safely
+```
+
+Firebase Console:
+- Authentication → Users tab
+- Verify user created
+- Check sign-in methods enabled
+- View authentication logs
+
+Firestore Console:
+- Check 'users' collection
+- Verify document exists
+- Check document data structure
+- View security rules
+
+Common Issues:
+1. "Firebase Admin not initialized"
+   - Check environment variables
+   - Verify .env.local file exists
+   - Restart dev server
+
+2. "Session cookie not recognized"
+   - Check httpOnly flag
+   - Verify domain matches
+   - Force page reload
+
+3. "Redirect loop"
+   - Check getCurrentUser() logic
+   - Verify cookie is set correctly
+   - Check route protection logic
+
+4. "CORS error"
+   - Verify authDomain in config
+   - Check Firebase project settings
+   - Ensure correct API key

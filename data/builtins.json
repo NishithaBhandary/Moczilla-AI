@@ -1,0 +1,111 @@
+[
+  {
+    "id": "frontend-dev-interview",
+    "title": "Frontend Dev Interview",
+    "category": "Technical",
+    "tags": ["frontend", "react", "performance"],
+    "cover": "adobe.png",
+    "difficulty": "Intermediate",
+    "duration": "30 mins",
+    "description": "This interview focuses on frontend development concepts including React, performance, and component design.",
+    "builtin": true,
+    "createdAt": "2025-09-28T00:00:00.000Z"
+  },
+  {
+    "id": "behavioral-interview",
+    "title": "Behavioral Interview",
+    "category": "Non-Technical",
+    "tags": ["behavioral", "communication"],
+    "cover": "amazon.png",
+    "difficulty": "All Levels",
+    "duration": "20 mins",
+    "description": "A behavioral interview to evaluate communication, cultural fit and problem solving approach.",
+    "builtin": true,
+    "createdAt": "2025-09-28T00:00:00.000Z"
+  },
+  {
+    "id": "backend-dev-interview",
+    "title": "Backend Dev Interview",
+    "category": "Technical",
+    "tags": ["backend", "api", "databases"],
+    "cover": "amazon.png",
+    "difficulty": "Intermediate",
+    "duration": "40 mins",
+    "description": "A backend-focused interview covering APIs, databases, and system design basics.",
+    "builtin": true,
+    "createdAt": "2025-09-28T00:00:00.000Z"
+  },
+  {
+    "id": "devops-cloud-interview",
+    "title": "DevOps & Cloud Interview",
+    "category": "Technical",
+    "tags": ["devops", "cloud"],
+    "cover": "hostinger.png",
+    "difficulty": "Intermediate",
+    "duration": "30 mins",
+    "description": "Questions around CI/CD, infrastructure, monitoring and cloud concepts.",
+    "builtin": true,
+    "createdAt": "2025-09-28T00:00:00.000Z"
+  },
+  {
+    "id": "system-design-interview",
+    "title": "System Design Interview",
+    "category": "Technical",
+    "tags": ["system-design", "architecture"],
+    "cover": "facebook.png",
+    "difficulty": "Advanced",
+    "duration": "45 mins",
+    "description": "A system design focused interview to evaluate architecture and scalability thinking.",
+    "builtin": true,
+    "createdAt": "2025-09-28T00:00:00.000Z"
+  },
+  {
+    "id": "mobile-app-interview",
+    "title": "Mobile App Dev Interview",
+    "category": "Technical",
+    "tags": ["mobile", "android", "ios"],
+    "cover": "facebook.png",
+    "difficulty": "Intermediate",
+    "duration": "30 mins",
+    "description": "Covers mobile app development concepts across Android and iOS.",
+    "builtin": true,
+    "createdAt": "2025-09-28T00:00:00.000Z"
+  }
+  ,
+  {
+    "id": "data-engineer-interview",
+    "title": "Data Engineer Interview",
+    "category": "Technical",
+    "tags": ["data", "sql", "etl"],
+    "cover": "pinterest.png",
+    "difficulty": "Intermediate",
+    "duration": "35 mins",
+    "description": "Focus on databases, ETL, and data modeling.",
+    "builtin": true,
+    "createdAt": "2025-09-28T00:00:00.000Z"
+  },
+  {
+    "id": "product-manager-interview",
+    "title": "Product Manager Interview",
+    "category": "Behavioral",
+    "tags": ["pm", "product", "roadmap"],
+    "cover": "quora.png",
+    "difficulty": "All Levels",
+    "duration": "25 mins",
+    "description": "Behavioral and product-focused interview questions for PMs.",
+    "builtin": true,
+    "createdAt": "2025-09-28T00:00:00.000Z"
+  },
+  {
+    "id": "data-scientist-interview",
+    "title": "Data Scientist Interview",
+    "category": "Technical",
+    "tags": ["ml", "statistics", "python"],
+    "cover": "reddit.png",
+    "difficulty": "Advanced",
+    "duration": "40 mins",
+    "description": "Covers ML fundamentals, statistics, and model evaluation.",
+    "builtin": true,
+    "createdAt": "2025-09-28T00:00:00.000Z"
+  }
+]

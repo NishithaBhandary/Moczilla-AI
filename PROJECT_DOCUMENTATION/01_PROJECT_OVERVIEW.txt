@@ -1,0 +1,242 @@
+================================================================================
+PROJECT OVERVIEW - AI MOCK INTERVIEW PLATFORM
+================================================================================
+Project Name: Mockzilla
+Version: 0.1.0
+Last Updated: December 2025
+Repository: ai-mock-interview
+Main Directory: ai_mock_interviews
+
+================================================================================
+1. PROJECT DESCRIPTION
+================================================================================
+
+Mockzilla is a comprehensive AI-powered mock interview platform designed to help
+job candidates practice and improve their interview skills through realistic,
+interactive interview simulations.
+
+The platform leverages cutting-edge technologies including:
+- Google Gemini 2.0 Flash AI for intelligent conversation
+- Computer vision for facial expression analysis
+- Multi-language support for global accessibility
+- Real-time speech recognition and synthesis
+- Comprehensive performance feedback with actionable insights
+
+================================================================================
+2. CORE FEATURES
+================================================================================
+
+2.1 AI-POWERED INTERVIEWS
+- Real-time conversation with Google Gemini 2.0 Flash AI model
+- Context-aware follow-up questions based on user responses
+- Adaptive difficulty based on user performance
+- Natural language processing for human-like interactions
+- Support for technical and behavioral interview types
+
+2.2 FACIAL EXPRESSION ANALYSIS
+- Real-time face detection using @vladmandic/face-api
+- 7 emotion categories tracked (neutral, happy, sad, angry, fearful, disgusted, surprised)
+- Confidence score calculation (0-10 scale)
+- Eye contact monitoring and percentage tracking
+- Head pose estimation (pitch, yaw, roll)
+- Blink detection for nervousness analysis
+- Engagement score calculation (0-100%)
+- Emotional stability measurement
+- AI-generated feedback on non-verbal communication
+
+2.3 MULTI-LANGUAGE SUPPORT
+- 12 languages supported:
+  * English (en-US)
+  * Hindi (hi-IN)
+  * Spanish (es-ES)
+  * French (fr-FR)
+  * German (de-DE)
+  * Japanese (ja-JP)
+  * Korean (ko-KR)
+  * Chinese (zh-CN)
+  * Portuguese (pt-BR)
+  * Russian (ru-RU)
+  * Arabic (ar-SA)
+  * Italian (it-IT)
+- Language-specific AI prompts and responses
+- Native voice synthesis for each language
+- Speech recognition in selected language
+- Feedback generation in interview language
+
+2.4 SPEECH INTERACTION
+- Browser-based Web Speech API integration
+- Continuous speech recognition
+- Interim and final transcript support
+- Multi-language voice input
+- Text-to-speech with adjustable rate (0.5x - 2.0x)
+- Voice selection from available system voices
+- Automatic voice matching to selected language
+
+2.5 COMPREHENSIVE FEEDBACK SYSTEM
+- Overall performance score (0-100)
+- Category-wise breakdown:
+  * Communication Skills
+  * Technical Knowledge
+  * Problem-Solving
+  * Cultural & Role Fit
+  * Confidence & Clarity
+- Detailed strengths identification
+- Areas for improvement with specific suggestions
+- Final assessment summary
+- Expression and confidence analysis
+- Eye contact and engagement metrics
+
+2.6 USER MANAGEMENT
+- Secure authentication with Firebase
+- Session-based authentication with HTTP-only cookies
+- User profile management
+- Interview history tracking
+- Progress monitoring
+- Avatar selection and customization
+
+2.7 INTERVIEW TEMPLATES
+- 9 built-in interview templates:
+  * Frontend Development
+  * Backend Development
+  * System Design
+  * Mobile App Development
+  * DevOps & Cloud
+  * Data Engineering
+  * Data Science
+  * Behavioral
+  * Product Management
+- Custom interview creation
+- Technology stack specification
+- Difficulty level selection
+- Question customization
+
+================================================================================
+3. TARGET USERS
+================================================================================
+
+3.1 PRIMARY USERS
+- Job seekers preparing for technical interviews
+- Software developers practicing coding interviews
+- Students preparing for campus placements
+- Career changers entering tech industry
+- Professionals seeking promotion interviews
+
+3.2 USE CASES
+- Mock interview practice before real interviews
+- Self-assessment of interview skills
+- Confidence building through repeated practice
+- Language-specific interview preparation
+- Non-verbal communication improvement
+- Technical knowledge validation
+- Behavioral response refinement
+
+================================================================================
+4. KEY BENEFITS
+================================================================================
+
+4.1 FOR CANDIDATES
+- Practice anytime, anywhere without scheduling
+- Immediate feedback after each session
+- Private environment for comfortable practice
+- Unlimited interview attempts
+- Detailed performance analytics
+- Multi-language flexibility
+- Objective facial expression analysis
+- Cost-effective compared to coaching services
+
+4.2 FOR SKILL DEVELOPMENT
+- Identifies specific weaknesses
+- Tracks improvement over time
+- Builds interview confidence
+- Enhances communication skills
+- Improves technical articulation
+- Develops better body language
+- Refines response structure
+
+================================================================================
+5. TECHNICAL HIGHLIGHTS
+================================================================================
+
+5.1 MODERN TECH STACK
+- Next.js 15.5.0 with App Router architecture
+- React 19.0.0 with latest features
+- TypeScript for type safety
+- Turbopack for fast development
+- Server Components for performance
+
+5.2 AI INTEGRATION
+- Google Gemini 2.0 Flash for conversation
+- Structured output generation
+- Streaming responses support
+- Context-aware interactions
+- Timeout handling and fallbacks
+
+5.3 COMPUTER VISION
+- Real-time face detection at 1-second intervals
+- SSD MobileNetV1 for high accuracy
+- 68-point facial landmark detection
+- Expression recognition with confidence scores
+- Head pose estimation algorithms
+
+5.4 DATABASE & STORAGE
+- Firebase Firestore for data storage
+- Real-time data synchronization
+- Composite indexes for performance
+- Secure server-side operations
+- Fallback strategies for reliability
+
+5.5 SECURITY
+- HTTP-only session cookies
+- Secure environment variable handling
+- Firebase Admin SDK for server operations
+- Route protection middleware
+- CSRF and XSS protection
+
+================================================================================
+6. PROJECT GOALS
+================================================================================
+
+6.1 SHORT-TERM GOALS
+- Provide realistic interview simulation
+- Deliver accurate performance feedback
+- Support multiple languages globally
+- Ensure smooth user experience
+- Maintain high system reliability
+
+6.2 LONG-TERM GOALS
+- Expand to 50+ languages
+- Add video recording and playback
+- Implement peer review features
+- Create mobile applications
+- Add company-specific interview templates
+- Integrate with job portals
+- Provide certification upon completion
+- Build community features
+
+================================================================================
+7. SUCCESS METRICS
+================================================================================
+
+- User engagement rate
+- Interview completion rate
+- Feedback satisfaction scores
+- Language adoption distribution
+- Average session duration
+- Return user percentage
+- Performance improvement tracking
+- Platform stability and uptime
+
+================================================================================
+8. COMPETITIVE ADVANTAGES
+================================================================================
+
+1. Multi-language support from day one
+2. Real-time facial expression analysis
+3. Free and unlimited practice sessions
+4. No scheduling required
+5. Private and judgment-free environment
+6. Comprehensive feedback with AI insights
+7. Modern, responsive user interface
+8. Fast performance with Next.js 15
+9. Open-source and extensible architecture
+10. Continuous improvement based on latest AI models
